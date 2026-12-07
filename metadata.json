@@ -1,0 +1,6 @@
+{
+  "name": "ClipCraft",
+  "description": "AI-powered auto video editor for Reels and YouTube with smart aspect ratio sizing and copyright risk analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

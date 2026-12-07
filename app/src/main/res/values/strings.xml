@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">ClipCraft</string>
+    <string name="nav_studio">Studio</string>
+    <string name="nav_copyright">Copyright</string>
+    <string name="nav_projects">Projects</string>
+    <string name="hero_title">Drop Clips. AI Edits Everything.</string>
+    <string name="hero_subtitle">Auto-cuts, Reels &amp; YouTube sizing, color grading, and pre-upload copyright check in one place.</string>
+    <string name="action_add_clips">Add Video Clips</string>
+    <string name="action_add_more">Add More</string>
+    <string name="action_ai_auto_edit">AI Auto-Edit &amp; Size</string>
+    <string name="action_check_copyright">Check Copyright</string>
+    <string name="action_export_video">Export HD Video</string>
+    <string name="action_mute_flagged">Mute Flagged Audio</string>
+    <string name="label_target_format">Target Format &amp; Size</string>
+    <string name="label_edit_vibe">Auto-Edit Vibe</string>
+    <string name="label_timeline">Timeline Clips</string>
+    <string name="copyright_empty_title">Copyright Shield Ready</string>
+    <string name="copyright_empty_desc">Add video clips in Studio, then run a multimodal scan for commercial songs, watermarks, and Content ID risk.</string>
+    <string name="projects_empty_title">No Exported Videos Yet</string>
+    <string name="projects_empty_desc">Export your first Reel or YouTube edit from Studio. It will appear here and in your device Movies/ClipCraft folder.</string>
+</resources>
