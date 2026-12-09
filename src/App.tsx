@@ -5,9 +5,9 @@ import {
   Film,
   KeyRound,
   Music,
-  ShieldCheck,
   Sparkles,
   Upload,
+  Wand2,
   X
 } from 'lucide-react';
 import { AiStudioPanel } from './components/AiStudioPanel';
@@ -16,32 +16,38 @@ import { TextAndCaptionsPanel } from './components/TextAndCaptionsPanel';
 import { TimelinePanel } from './components/TimelinePanel';
 import { VideoPreviewStage } from './components/VideoPreviewStage';
 import {
+  getDefaultEnhancementsForStyle,
   getStoredGeminiKey,
-  runAiAutoEdit,
   runAiCaptions,
   runCopyrightShieldCheck,
   runHighlightDetection,
+  runMasterAutoEdit,
   setSessionGeminiKey
 } from './engine/aiDirector';
 import { exportTimelineVideo } from './engine/videoExporter';
 import { inspectUploadedVideo } from './engine/videoInspect';
 import {
   AiAutoEditSummary,
+  AiEnhancementSettings,
   CaptionSegment,
   CopyrightCheckReport,
-  EditVibe,
+  EditorStyleMode,
   EnergyPoint,
   ExportResult,
   HighlightSegment,
   MusicTrack,
   PLATFORM_SPECS,
+  ReelVersion,
+  SfxEvent,
+  StickerOverlay,
+  STYLE_MODES,
   TargetPlatform,
   TextOverlay,
   VideoClip
 } from './types/editor';
 import { formatBytes, formatTime, getEffectiveClipDuration } from './utils/formatters';
 
-type WorkspaceTab = 'clips' | 'text' | 'music' | 'ai';
+type WorkspaceTab = 'ai' | 'clips' | 'text' | 'music';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -49,18 +55,27 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export function App() {
+  const [sourceClips, setSourceClips] = useState<VideoClip[]>([]);
   const [clips, setClips] = useState<VideoClip[]>([]);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('clips');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('ai');
 
   const [platform, setPlatform] = useState<TargetPlatform>('reels');
   const [highQuality, setHighQuality] = useState(true);
   const [cropToFill, setCropToFill] = useState(true);
-  const [vibe, setVibe] = useState<EditVibe>('viral');
+  const [styleMode, setStyleMode] = useState<EditorStyleMode>('funny');
+  const [enhancements, setEnhancements] = useState<AiEnhancementSettings>(() =>
+    getDefaultEnhancementsForStyle('funny')
+  );
+
+  const [reelVersions, setReelVersions] = useState<ReelVersion[]>([]);
+  const [activeVersionId, setActiveVersionId] = useState<string | null>(null);
 
   const [overlays, setOverlays] = useState<TextOverlay[]>([]);
+  const [stickers, setStickers] = useState<StickerOverlay[]>([]);
   const [captions, setCaptions] = useState<CaptionSegment[]>([]);
   const [burnCaptions, setBurnCaptions] = useState(true);
+  const [sfxEvents, setSfxEvents] = useState<SfxEvent[]>([]);
   const [music, setMusic] = useState<MusicTrack | null>(null);
 
   const [playheadSec, setPlayheadSec] = useState(0);
@@ -83,6 +98,7 @@ export function App() {
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const exportAbortRef = useRef<AbortController | null>(null);
+  const quickUploadInputRef = useRef<HTMLInputElement | null>(null);
 
   // Optional Gemini API Key Modal (never hardcoded)
   const [showKeyModal, setShowKeyModal] = useState(false);
@@ -104,6 +120,16 @@ export function App() {
     [clips]
   );
 
+  const activeVersionName = useMemo(
+    () => reelVersions.find((v) => v.id === activeVersionId)?.name,
+    [reelVersions, activeVersionId]
+  );
+
+  const handleSelectStyleMode = (nextStyle: EditorStyleMode) => {
+    setStyleMode(nextStyle);
+    setEnhancements(getDefaultEnhancementsForStyle(nextStyle));
+  };
+
   const handleUploadFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setIsImporting(true);
@@ -115,12 +141,16 @@ export function App() {
         const clip = await inspectUploadedVideo(file);
         inspected.push(clip);
       }
+      setSourceClips((prev) => [...prev, ...inspected]);
       setClips((prev) => {
         const next = [...prev, ...inspected];
         if (!selectedClipId && next[0]) setSelectedClipId(next[0].id);
         return next;
       });
-      setStatusMessage(`Added ${inspected.length} clip(s) to timeline.`);
+      setActiveTab('ai');
+      setStatusMessage(
+        `Uploaded ${inspected.length} clip(s). Pick a style and click Auto Edit Everything.`
+      );
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Failed to import video.');
     } finally {
@@ -206,37 +236,51 @@ export function App() {
     setClips((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   };
 
-  const handleRunAiAutoEdit = async () => {
-    if (clips.length === 0) return;
+  const applyReelVersion = (ver: ReelVersion) => {
+    setActiveVersionId(ver.id);
+    setClips(ver.clips);
+    setSelectedClipId(ver.clips[0]?.id ?? null);
+    setOverlays(ver.overlays);
+    setStickers(ver.stickers);
+    setCaptions(ver.captions);
+    setSfxEvents(ver.sfxEvents);
+    setMusic(ver.music);
+    setEnhancements(ver.enhancements);
+    setPlayheadSec(0);
+  };
+
+  const handleRunMasterAutoEdit = async () => {
+    const baseInput = sourceClips.length > 0 ? sourceClips : clips;
+    if (baseInput.length === 0) return;
+
     setIsAutoEditing(true);
     setStatusMessage(null);
     try {
-      const res = await runAiAutoEdit(clips, platform, vibe);
-      setClips(res.updatedClips);
-      setAiSummary(res.summary);
-      if (res.suggestedOverlays.length > 0 && overlays.length === 0) {
-        setOverlays(
-          res.suggestedOverlays.map((ov) => ({
-            id: crypto.randomUUID(),
-            text: ov.text,
-            startSec: ov.startSec,
-            endSec: ov.endSec,
-            x: 0.5,
-            y: 0.2,
-            fontSize: 36,
-            color: '#ffffff',
-            bgColor: 'rgba(255, 94, 58, 0.92)',
-            style: 'pill'
-          }))
-        );
+      const res = await runMasterAutoEdit(baseInput, platform, styleMode, enhancements);
+      setReelVersions(res.versions);
+      if (res.versions[0]) {
+        applyReelVersion(res.versions[0]);
       }
-      setPlayheadSec(0);
-      setStatusMessage(`AI Auto-Edit applied for ${PLATFORM_SPECS[platform].label}.`);
+      setAiSummary(res.summary);
+      setEnergyCurve(res.energyCurve);
+      setHighlights(res.highlights);
+      setStatusMessage(
+        `Auto Edit complete! Generated ${res.versions.length} reel versions in ${
+          STYLE_MODES.find((s) => s.id === styleMode)?.label
+        } mode.`
+      );
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'AI Auto-Edit failed.');
     } finally {
       setIsAutoEditing(false);
     }
+  };
+
+  const handleSelectReelVersion = (versionId: string) => {
+    const ver = reelVersions.find((v) => v.id === versionId);
+    if (!ver) return;
+    applyReelVersion(ver);
+    setStatusMessage(`Switched preview to ${ver.name}.`);
   };
 
   const handleRunHighlights = async () => {
@@ -268,12 +312,12 @@ export function App() {
     if (clips.length === 0) return;
     setIsGeneratingCaptions(true);
     try {
-      const res = await runAiCaptions(clips, totalDurationSec);
+      const res = await runAiCaptions(clips, totalDurationSec, styleMode);
       setCaptions(res.captions);
       setStatusMessage(
         res.usedGemini
-          ? `Generated ${res.captions.length} Gemini AI captions.`
-          : `Generated ${res.captions.length} timed captions — tap any line to edit.`
+          ? `Synced ${res.captions.length} Gemini AI captions.`
+          : `Synced ${res.captions.length} speech-timed captions — tap any line to edit.`
       );
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Caption generation failed.');
@@ -330,7 +374,7 @@ export function App() {
     const controller = new AbortController();
     exportAbortRef.current = controller;
     setExportResult(null);
-    setExportProgress({ active: true, percent: 0, stage: 'Preparing canvas & audio mixer...' });
+    setExportProgress({ active: true, percent: 0, stage: 'Preparing canvas, voice cleanup & SFX mixer...' });
 
     try {
       const result = await exportTimelineVideo({
@@ -338,9 +382,12 @@ export function App() {
         platform,
         highQuality,
         cropToFill,
+        enhancements,
         overlays,
+        stickers,
         captions,
         burnCaptions,
+        sfxEvents,
         music,
         onProgress: (percent, stage) => setExportProgress({ active: true, percent, stage }),
         signal: controller.signal
@@ -352,8 +399,6 @@ export function App() {
       setStatusMessage(err instanceof Error ? err.message : 'Export failed.');
     }
   };
-
-  const quickUploadInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
     <div className="studio-shell">
@@ -374,8 +419,8 @@ export function App() {
         <div className="brand-row">
           <img src="/icons/icon-192.png" alt="ClipCraft" className="brand-icon" />
           <div>
-            <h1 style={{ fontSize: 18, lineHeight: 1.1 }}>ClipCraft</h1>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>AI Video Studio · PWA</div>
+            <h1 style={{ fontSize: 18, lineHeight: 1.1 }}>ClipCraft AI</h1>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>1-Click Auto Video Editor · PWA</div>
           </div>
         </div>
 
@@ -397,6 +442,16 @@ export function App() {
           <button
             type="button"
             className="btn btn-ghost"
+            onClick={() => quickUploadInputRef.current?.click()}
+            disabled={isImporting}
+            style={{ minHeight: 38, padding: '6px 10px' }}
+            title="Upload video clips"
+          >
+            <Upload size={15} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
             onClick={() => setShowKeyModal(true)}
             title="Optional Gemini API Key Settings"
             style={{ minHeight: 38, padding: '6px 10px' }}
@@ -415,6 +470,39 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {/* Guided 6-Step Progress Strip */}
+      <div
+        style={{
+          maxWidth: 1440,
+          width: '100%',
+          margin: '8px auto 0',
+          padding: '0 16px'
+        }}
+      >
+        <div className="scroll-row" style={{ gap: 6 }}>
+          {[
+            { label: '1. Upload', done: clips.length > 0 },
+            { label: `2. ${STYLE_MODES.find((s) => s.id === styleMode)?.label}`, done: true },
+            { label: '3. Auto Edit', done: reelVersions.length > 0 },
+            { label: '4. Preview & Pick Reel', done: reelVersions.length > 0 },
+            { label: '5. Export', done: Boolean(exportResult) }
+          ].map((step) => (
+            <span
+              key={step.label}
+              className="badge"
+              style={{
+                padding: '5px 10px',
+                background: step.done ? 'var(--safe-soft)' : 'var(--surface-2)',
+                color: step.done ? 'var(--safe)' : 'var(--text-muted)',
+                border: '1px solid var(--border)'
+              }}
+            >
+              {step.label}
+            </span>
+          ))}
+        </div>
+      </div>
 
       {/* Status Toast */}
       {statusMessage && (
@@ -456,7 +544,7 @@ export function App() {
         <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {clips.length === 0 ? (
             <div className="panel-card" style={{ padding: 0, overflow: 'hidden' }}>
-              <div style={{ position: 'relative', height: 210 }}>
+              <div style={{ position: 'relative', height: 220 }}>
                 <img
                   src="/hero-studio.jpg"
                   alt="ClipCraft studio workspace"
@@ -466,16 +554,16 @@ export function App() {
                   style={{
                     position: 'absolute',
                     inset: 0,
-                    background: 'linear-gradient(180deg, rgba(11,13,18,0.15) 0%, rgba(11,13,18,0.95) 100%)',
+                    background: 'linear-gradient(180deg, rgba(11,13,18,0.15) 0%, rgba(11,13,18,0.96) 100%)',
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'flex-end',
                     padding: 18
                   }}
                 >
-                  <h2 style={{ fontSize: 22 }}>Drop Clips. AI Edits Everything.</h2>
+                  <h2 style={{ fontSize: 22 }}>Upload Clip. Pick Style. Auto Edit.</h2>
                   <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
-                    Reels &amp; YouTube auto-sizing, trim, cut &amp; merge, captions, music, highlights &amp; copyright check.
+                    Auto cuts silences, grades color, cleans voice, syncs subtitles, adds music/nasheed &amp; builds 3 viral reels automatically.
                   </p>
                 </div>
               </div>
@@ -483,7 +571,7 @@ export function App() {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minHeight: 46 }}
                   disabled={isImporting}
                   onClick={() => quickUploadInputRef.current?.click()}
                 >
@@ -496,11 +584,16 @@ export function App() {
             <VideoPreviewStage
               clips={clips}
               platform={platform}
+              styleMode={styleMode}
+              activeVersionName={activeVersionName}
               cropToFill={cropToFill}
               highQuality={highQuality}
+              enhancements={enhancements}
               overlays={overlays}
+              stickers={stickers}
               captions={captions}
               burnCaptions={burnCaptions}
+              sfxEvents={sfxEvents}
               music={music}
               energyCurve={energyCurve}
               playheadSec={playheadSec}
@@ -515,33 +608,63 @@ export function App() {
           <div className="desktop-tabs">
             <button
               type="button"
+              className={`chip ${activeTab === 'ai' ? 'active' : ''}`}
+              onClick={() => setActiveTab('ai')}
+            >
+              <Wand2 size={14} /> Auto Edit &amp; Modes
+            </button>
+            <button
+              type="button"
               className={`chip ${activeTab === 'clips' ? 'active' : ''}`}
               onClick={() => setActiveTab('clips')}
             >
-              <Film size={14} /> Clips &amp; Trim ({clips.length})
+              <Film size={14} /> Clips &amp; Cuts ({clips.length})
             </button>
             <button
               type="button"
               className={`chip ${activeTab === 'text' ? 'active' : ''}`}
               onClick={() => setActiveTab('text')}
             >
-              <Captions size={14} /> Text &amp; AI Captions
+              <Captions size={14} /> Text, Stickers &amp; Captions
             </button>
             <button
               type="button"
-              className={`chip ${activeTab === 'music' ? 'active' : ''}`}
+              className={`chip indigo ${activeTab === 'music' ? 'active' : ''}`}
               onClick={() => setActiveTab('music')}
             >
-              <Music size={14} /> Music ({music ? '1' : '0'})
-            </button>
-            <button
-              type="button"
-              className={`chip indigo ${activeTab === 'ai' ? 'active' : ''}`}
-              onClick={() => setActiveTab('ai')}
-            >
-              <Sparkles size={14} /> AI Auto-Edit, Highlights &amp; Copyright
+              <Music size={14} /> Music, SFX &amp; Voice ({music ? '1' : '0'})
             </button>
           </div>
+
+          {activeTab === 'ai' && (
+            <AiStudioPanel
+              clipCount={clips.length}
+              platform={platform}
+              highQuality={highQuality}
+              cropToFill={cropToFill}
+              styleMode={styleMode}
+              enhancements={enhancements}
+              reelVersions={reelVersions}
+              activeVersionId={activeVersionId}
+              isAutoEditing={isAutoEditing}
+              isScanningHighlights={isScanningHighlights}
+              isCheckingCopyright={isCheckingCopyright}
+              aiSummary={aiSummary}
+              highlights={highlights}
+              copyrightReport={copyrightReport}
+              onSelectPlatform={setPlatform}
+              onToggleQuality={() => setHighQuality((q) => !q)}
+              onToggleCropToFill={() => setCropToFill((c) => !c)}
+              onSelectStyleMode={handleSelectStyleMode}
+              onUpdateEnhancements={(patch) => setEnhancements((prev) => ({ ...prev, ...patch }))}
+              onRunMasterAutoEdit={handleRunMasterAutoEdit}
+              onSelectReelVersion={handleSelectReelVersion}
+              onRunHighlightDetection={handleRunHighlights}
+              onTrimToHighlight={handleTrimToHighlight}
+              onRunCopyrightCheck={handleRunCopyrightCheck}
+              onMuteFlaggedAudio={handleMuteFlaggedAudio}
+            />
+          )}
 
           {activeTab === 'clips' && (
             <TimelinePanel
@@ -562,11 +685,14 @@ export function App() {
               totalDurationSec={totalDurationSec}
               playheadSec={playheadSec}
               overlays={overlays}
+              stickers={stickers}
               captions={captions}
               burnCaptions={burnCaptions}
               isGeneratingCaptions={isGeneratingCaptions}
               onAddOverlay={(ov) => setOverlays((prev) => [...prev, ov])}
               onRemoveOverlay={(id) => setOverlays((prev) => prev.filter((o) => o.id !== id))}
+              onAddSticker={(st) => setStickers((prev) => [...prev, st])}
+              onRemoveSticker={(id) => setStickers((prev) => prev.filter((s) => s.id !== id))}
               onGenerateAiCaptions={handleGenerateCaptions}
               onUpdateCaption={(id, patch) =>
                 setCaptions((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
@@ -580,33 +706,16 @@ export function App() {
           {activeTab === 'music' && (
             <AudioMusicPanel
               music={music}
+              sfxEvents={sfxEvents}
+              playheadSec={playheadSec}
+              autoAudioCleanup={enhancements.autoAudioCleanup}
+              onToggleAudioCleanup={() =>
+                setEnhancements((prev) => ({ ...prev, autoAudioCleanup: !prev.autoAudioCleanup }))
+              }
               onSetMusic={setMusic}
               onUpdateMusic={(patch) => setMusic((prev) => (prev ? { ...prev, ...patch } : null))}
-            />
-          )}
-
-          {activeTab === 'ai' && (
-            <AiStudioPanel
-              clipCount={clips.length}
-              platform={platform}
-              highQuality={highQuality}
-              cropToFill={cropToFill}
-              vibe={vibe}
-              isAutoEditing={isAutoEditing}
-              isScanningHighlights={isScanningHighlights}
-              isCheckingCopyright={isCheckingCopyright}
-              aiSummary={aiSummary}
-              highlights={highlights}
-              copyrightReport={copyrightReport}
-              onSelectPlatform={setPlatform}
-              onToggleQuality={() => setHighQuality((q) => !q)}
-              onToggleCropToFill={() => setCropToFill((c) => !c)}
-              onSelectVibe={setVibe}
-              onRunAiAutoEdit={handleRunAiAutoEdit}
-              onRunHighlightDetection={handleRunHighlights}
-              onTrimToHighlight={handleTrimToHighlight}
-              onRunCopyrightCheck={handleRunCopyrightCheck}
-              onMuteFlaggedAudio={handleMuteFlaggedAudio}
+              onAddSfx={(sfx) => setSfxEvents((prev) => [...prev, sfx])}
+              onRemoveSfx={(id) => setSfxEvents((prev) => prev.filter((s) => s.id !== id))}
             />
           )}
         </section>
@@ -614,6 +723,14 @@ export function App() {
 
       {/* Mobile Bottom Navigation */}
       <nav className="mobile-bottom-nav" aria-label="Editor tools">
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'ai' ? 'active' : ''}`}
+          onClick={() => setActiveTab('ai')}
+        >
+          <Sparkles size={18} />
+          Auto AI
+        </button>
         <button
           type="button"
           className={`mobile-nav-btn ${activeTab === 'clips' ? 'active' : ''}`}
@@ -628,7 +745,7 @@ export function App() {
           onClick={() => setActiveTab('text')}
         >
           <Captions size={18} />
-          Text
+          Effects
         </button>
         <button
           type="button"
@@ -636,15 +753,7 @@ export function App() {
           onClick={() => setActiveTab('music')}
         >
           <Music size={18} />
-          Music
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'ai' ? 'active' : ''}`}
-          onClick={() => setActiveTab('ai')}
-        >
-          <ShieldCheck size={18} />
-          AI &amp; Check
+          Audio
         </button>
         <button
           type="button"
@@ -750,9 +859,9 @@ export function App() {
               </button>
             </div>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-              On-device motion, audio-energy, highlight, and caption editing works out-of-the-box.
-              Optionally add your own Gemini API key (stored only in this browser session, or set{' '}
-              <code>VITE_GEMINI_API_KEY</code> in Vercel Environment Variables) to enable cloud multimodal frame analysis.
+              On-device silence cutting, color grading, voice cleanup, face-focus, captions, highlights, and thumbnail generation work offline out-of-the-box.
+              Optionally add a Gemini API key (stored only in this browser session, or set{' '}
+              <code>VITE_GEMINI_API_KEY</code> in Vercel Environment Variables) for cloud multimodal titles, captions, and copyright checks.
             </p>
             <input
               type="password"

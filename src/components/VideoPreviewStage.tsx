@@ -1,25 +1,36 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Scissors, SkipBack, Volume2, VolumeX } from 'lucide-react';
+import { playSfxNow } from '../engine/audioEngine';
+import { drawEnhancedFrame, drawOverlaysCaptionsAndBar } from '../engine/canvasRenderer';
 import {
+  AiEnhancementSettings,
   CaptionSegment,
+  EditorStyleMode,
   EnergyPoint,
   MusicTrack,
   PLATFORM_SPECS,
+  SfxEvent,
+  StickerOverlay,
+  STYLE_MODES,
   TargetPlatform,
   TextOverlay,
   VideoClip
 } from '../types/editor';
-import { drawTextOverlaysAndCaptions, drawTransitionEffect } from '../engine/canvasRenderer';
 import { formatTime, getEffectiveClipDuration } from '../utils/formatters';
 
 interface VideoPreviewStageProps {
   clips: VideoClip[];
   platform: TargetPlatform;
+  styleMode: EditorStyleMode;
+  activeVersionName?: string;
   cropToFill: boolean;
   highQuality: boolean;
+  enhancements: AiEnhancementSettings;
   overlays: TextOverlay[];
+  stickers: StickerOverlay[];
   captions: CaptionSegment[];
   burnCaptions: boolean;
+  sfxEvents: SfxEvent[];
   music: MusicTrack | null;
   energyCurve: EnergyPoint[];
   playheadSec: number;
@@ -30,11 +41,16 @@ interface VideoPreviewStageProps {
 export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   clips,
   platform,
+  styleMode,
+  activeVersionName,
   cropToFill,
   highQuality,
+  enhancements,
   overlays,
+  stickers,
   captions,
   burnCaptions,
+  sfxEvents,
   music,
   energyCurve,
   playheadSec,
@@ -44,10 +60,16 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const musicAudioRef = useRef<HTMLAudioElement | null>(null);
+  const previewAudioCtxRef = useRef<AudioContext | null>(null);
+  const playedSfxIdsRef = useRef<Set<string>>(new Set());
+  const prevPlayheadRef = useRef<number>(0);
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [previewMuted, setPreviewMuted] = useState(false);
 
   const spec = PLATFORM_SPECS[platform];
+  const styleMeta = STYLE_MODES.find((s) => s.id === styleMode) || STYLE_MODES[0];
+
   const totalDuration = useMemo(
     () => clips.reduce((sum, c) => sum + getEffectiveClipDuration(c.trimStart, c.trimEnd, c.speed), 0),
     [clips]
@@ -68,6 +90,44 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
     }
     return null;
   }, [clips, playheadSec]);
+
+  // Reset triggered SFX when scrubbing backwards or restarting
+  useEffect(() => {
+    if (playheadSec < prevPlayheadRef.current - 0.1 || playheadSec <= 0.05) {
+      playedSfxIdsRef.current.clear();
+    }
+    prevPlayheadRef.current = playheadSec;
+  }, [playheadSec]);
+
+  // Trigger Web Audio SFX during preview playback
+  useEffect(() => {
+    if (!isPlaying || previewMuted || sfxEvents.length === 0) return;
+
+    for (const sfx of sfxEvents) {
+      if (
+        !playedSfxIdsRef.current.has(sfx.id) &&
+        playheadSec >= sfx.atSec &&
+        playheadSec <= sfx.atSec + 0.35
+      ) {
+        playedSfxIdsRef.current.add(sfx.id);
+        try {
+          if (!previewAudioCtxRef.current) {
+            const AudioCtx =
+              window.AudioContext ||
+              (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+            previewAudioCtxRef.current = new AudioCtx();
+          }
+          const ctx = previewAudioCtxRef.current;
+          if (ctx.state === 'suspended') {
+            ctx.resume().catch(() => undefined);
+          }
+          playSfxNow(ctx, sfx.type, sfx.volume);
+        } catch {
+          // Ignore if browser blocks audio context prior to user gesture
+        }
+      }
+    }
+  }, [isPlaying, playheadSec, previewMuted, sfxEvents]);
 
   // Sync hidden video element source & playback
   useEffect(() => {
@@ -131,32 +191,31 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
           ctx.fillRect(0, 0, cw, ch);
 
           if (video && video.readyState >= 2) {
-            const transDur = Math.min(activeSegment.clip.transitionDuration, activeSegment.effectiveDur * 0.6);
-            const transP =
-              activeSegment.clip.transitionIn === 'none' || transDur <= 0
-                ? 1
-                : Math.min(1, activeSegment.localElapsed / transDur);
-
-            drawTransitionEffect(
+            drawEnhancedFrame(
               ctx,
               video,
+              activeSegment.clip,
               cw,
               ch,
               cropToFill,
-              activeSegment.clip.filter,
-              activeSegment.clip.transitionIn,
-              transP
+              enhancements,
+              activeSegment.localElapsed,
+              activeSegment.effectiveDur,
+              playheadSec
             );
           }
 
-          drawTextOverlaysAndCaptions(
+          drawOverlaysCaptionsAndBar(
             ctx,
             cw,
             ch,
             playheadSec,
+            totalDuration,
             overlays,
+            stickers,
             captions,
-            burnCaptions
+            burnCaptions,
+            enhancements.viralProgressBar
           );
         }
       }
@@ -164,6 +223,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       if (isPlaying && totalDuration > 0) {
         const next = playheadSec + dt;
         if (next >= totalDuration) {
+          playedSfxIdsRef.current.clear();
           onPlayheadChange(0);
           setIsPlaying(false);
         } else {
@@ -181,10 +241,12 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
     burnCaptions,
     captions,
     cropToFill,
+    enhancements,
     isPlaying,
     onPlayheadChange,
     overlays,
     playheadSec,
+    stickers,
     totalDuration
   ]);
 
@@ -210,10 +272,18 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   return (
     <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <span className="badge" style={{ color: '#ff8a6b', background: 'var(--coral-soft)' }}>
             {spec.shortLabel} · {spec.ratioLabel}
           </span>
+          <span className="badge" style={{ color: styleMeta.accent }}>
+            {styleMeta.label}
+          </span>
+          {activeVersionName && (
+            <span className="badge" style={{ color: '#c4cbff', background: 'var(--indigo-soft)' }}>
+              {activeVersionName}
+            </span>
+          )}
           <span className="badge">
             {highQuality ? `${spec.widthHd}×${spec.heightHd}` : `${spec.widthFast}×${spec.heightFast}`}
           </span>
@@ -238,14 +308,15 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
           style={{
             position: 'relative',
             aspectRatio: `${spec.aspectRatio}`,
-            maxHeight: platform === 'youtube' ? 250 : 320,
+            maxHeight: platform === 'youtube' ? 250 : 330,
             maxWidth: '100%',
             width: platform === 'youtube' ? '100%' : 'auto',
-            height: platform === 'youtube' ? 'auto' : 300,
+            height: platform === 'youtube' ? 'auto' : 310,
             borderRadius: 10,
             overflow: 'hidden',
             background: '#000',
-            border: '1px solid var(--border)'
+            border: '1px solid var(--border)',
+            cursor: clips.length > 0 ? 'pointer' : 'default'
           }}
           onClick={() => clips.length > 0 && setIsPlaying((p) => !p)}
         >
@@ -309,6 +380,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
             className="btn btn-ghost"
             onClick={() => {
               setIsPlaying(false);
+              playedSfxIdsRef.current.clear();
               onPlayheadChange(0);
             }}
             aria-label="Restart playback"

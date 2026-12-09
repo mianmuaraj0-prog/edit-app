@@ -1,17 +1,25 @@
 import React, { useState } from 'react';
-import { Captions, Download, Mic, Plus, Sparkles, Trash2, Type } from 'lucide-react';
-import { CaptionSegment, TextOverlay } from '../types/editor';
+import { Captions, Download, Mic, Plus, Smile, Sparkles, Trash2, Type } from 'lucide-react';
+import {
+  CaptionSegment,
+  StickerOverlay,
+  TextAnimationType,
+  TextOverlay
+} from '../types/editor';
 import { buildSrtContent, formatTime } from '../utils/formatters';
 
 interface TextAndCaptionsPanelProps {
   totalDurationSec: number;
   playheadSec: number;
   overlays: TextOverlay[];
+  stickers: StickerOverlay[];
   captions: CaptionSegment[];
   burnCaptions: boolean;
   isGeneratingCaptions: boolean;
   onAddOverlay: (overlay: TextOverlay) => void;
   onRemoveOverlay: (id: string) => void;
+  onAddSticker: (sticker: StickerOverlay) => void;
+  onRemoveSticker: (id: string) => void;
   onGenerateAiCaptions: () => void;
   onUpdateCaption: (id: string, patch: Partial<CaptionSegment>) => void;
   onAddCaption: (caption: CaptionSegment) => void;
@@ -19,15 +27,38 @@ interface TextAndCaptionsPanelProps {
   onToggleBurnCaptions: () => void;
 }
 
+const STICKER_PACK: Array<{ emoji: string; label: string }> = [
+  { emoji: '😂', label: 'Laugh' },
+  { emoji: '🔥', label: 'Viral' },
+  { emoji: '⚡', label: 'Clutch' },
+  { emoji: '🌙', label: 'Crescent' },
+  { emoji: '✨', label: 'Sparkle' },
+  { emoji: '🎬', label: 'Cinema' },
+  { emoji: '💼', label: 'Pro' },
+  { emoji: '💯', label: '100' },
+  { emoji: '❤️', label: 'Love' }
+];
+
+const TEXT_ANIMS: Array<{ id: TextAnimationType; label: string }> = [
+  { id: 'pop', label: 'Pop' },
+  { id: 'slideUp', label: 'Slide Up' },
+  { id: 'fadeGlow', label: 'Fade Glow' },
+  { id: 'typewriter', label: 'Typewriter' },
+  { id: 'none', label: 'Static' }
+];
+
 export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
   totalDurationSec,
   playheadSec,
   overlays,
+  stickers,
   captions,
   burnCaptions,
   isGeneratingCaptions,
   onAddOverlay,
   onRemoveOverlay,
+  onAddSticker,
+  onRemoveSticker,
   onGenerateAiCaptions,
   onUpdateCaption,
   onAddCaption,
@@ -36,15 +67,17 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
 }) => {
   const [textValue, setTextValue] = useState('');
   const [style, setStyle] = useState<TextOverlay['style']>('pill');
+  const [animation, setAnimation] = useState<TextAnimationType>('pop');
   const [posY, setPosY] = useState<number>(0.22);
   const [color, setColor] = useState('#ffffff');
+  const [bounceSticker, setBounceSticker] = useState(true);
   const [isDictating, setIsDictating] = useState(false);
   const [dictationError, setDictationError] = useState<string | null>(null);
 
   const handleAddText = () => {
     if (!textValue.trim()) return;
     const start = Math.max(0, playheadSec);
-    const end = Math.min(Math.max(start + 2.5, 2.5), Math.max(3, totalDurationSec || 5));
+    const end = Math.min(Math.max(start + 2.6, 2.6), Math.max(3, totalDurationSec || 5));
     onAddOverlay({
       id: crypto.randomUUID(),
       text: textValue.trim(),
@@ -55,9 +88,26 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
       fontSize: 36,
       color,
       bgColor: 'rgba(255, 94, 58, 0.92)',
-      style
+      style,
+      animation
     });
     setTextValue('');
+  };
+
+  const handleQuickSticker = (emoji: string, label: string) => {
+    const start = Math.max(0, playheadSec);
+    const end = Math.min(Math.max(start + 2.8, 2.8), Math.max(3.5, totalDurationSec || 5));
+    onAddSticker({
+      id: crypto.randomUUID(),
+      emoji,
+      label,
+      startSec: start,
+      endSec: end,
+      x: 0.82,
+      y: 0.28,
+      size: 52,
+      bounce: bounceSticker
+    });
   };
 
   const handleVoiceDictation = () => {
@@ -126,11 +176,11 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Add Text Overlay */}
+      {/* Animated Text Overlays */}
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Type size={17} style={{ color: 'var(--coral)' }} />
-          <h3 style={{ fontSize: 16 }}>Add Text Overlay</h3>
+          <h3 style={{ fontSize: 16 }}>Animated Text Overlays</h3>
         </div>
 
         <div style={{ display: 'flex', gap: 8 }}>
@@ -146,6 +196,22 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
             <Plus size={16} />
             Add
           </button>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Text Animation</div>
+          <div className="scroll-row">
+            {TEXT_ANIMS.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                className={`chip indigo ${animation === a.id ? 'active' : ''}`}
+                onClick={() => setAnimation(a.id)}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -182,7 +248,7 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Text Color:</span>
-          {['#ffffff', '#ffdd57', '#2ad4e8', '#ff5e3a'].map((c) => (
+          {['#ffffff', '#ffdd57', '#2ad4e8', '#18d69b', '#ff5e3a'].map((c) => (
             <button
               key={c}
               type="button"
@@ -217,7 +283,7 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{ov.text}</div>
                   <div className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    {formatTime(ov.startSec, true)} – {formatTime(ov.endSec, true)} · {ov.style}
+                    {formatTime(ov.startSec, true)} – {formatTime(ov.endSec, true)} · {ov.style} · {ov.animation}
                   </div>
                 </div>
                 <button
@@ -234,12 +300,80 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
         )}
       </div>
 
+      {/* Stickers Library */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Smile size={17} style={{ color: 'var(--amber)' }} />
+            <h3 style={{ fontSize: 16 }}>Stickers Pack</h3>
+          </div>
+          <button
+            type="button"
+            className={`chip ${bounceSticker ? 'active' : ''}`}
+            onClick={() => setBounceSticker((b) => !b)}
+          >
+            {bounceSticker ? 'Bounce On' : 'Static'}
+          </button>
+        </div>
+
+        <div className="scroll-row">
+          {STICKER_PACK.map((st) => (
+            <button
+              key={st.label}
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => handleQuickSticker(st.emoji, st.label)}
+              style={{ minHeight: 42, padding: '6px 12px' }}
+            >
+              <span style={{ fontSize: 18 }}>{st.emoji}</span>
+              <span style={{ fontSize: 12 }}>{st.label}</span>
+            </button>
+          ))}
+        </div>
+
+        {stickers.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {stickers.map((st) => (
+              <div
+                key={st.id}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '6px 10px',
+                  borderRadius: 10,
+                  background: 'var(--surface-2)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontSize: 18 }}>{st.emoji}</span>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>{st.label}</div>
+                    <div className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      {formatTime(st.startSec, true)} – {formatTime(st.endSec, true)} {st.bounce ? '· Bounce' : ''}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => onRemoveSticker(st.id)}
+                  style={{ padding: '6px 8px', minHeight: 34 }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* AI Captions */}
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Captions size={17} style={{ color: 'var(--indigo)' }} />
-            <h3 style={{ fontSize: 16 }}>AI Captions &amp; Subtitles</h3>
+            <h3 style={{ fontSize: 16 }}>AI Subtitles &amp; Synced Captions</h3>
           </div>
           <button
             type="button"
@@ -259,7 +393,7 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
             style={{ flex: 1 }}
           >
             <Sparkles size={15} />
-            {isGeneratingCaptions ? 'Generating...' : 'Generate AI Captions'}
+            {isGeneratingCaptions ? 'Syncing...' : 'Auto Sync Captions'}
           </button>
           <button
             type="button"

@@ -1,23 +1,30 @@
 import {
+  AiEnhancementSettings,
   CaptionSegment,
   ExportResult,
   MusicTrack,
   PLATFORM_SPECS,
+  SfxEvent,
+  StickerOverlay,
   TargetPlatform,
   TextOverlay,
   VideoClip
 } from '../types/editor';
 import { getEffectiveClipDuration } from '../utils/formatters';
-import { drawTextOverlaysAndCaptions, drawTransitionEffect } from './canvasRenderer';
+import { connectVoiceCleanupChain, playSfxNow } from './audioEngine';
+import { drawEnhancedFrame, drawOverlaysCaptionsAndBar } from './canvasRenderer';
 
 export interface ExportOptions {
   clips: VideoClip[];
   platform: TargetPlatform;
   highQuality: boolean;
   cropToFill: boolean;
+  enhancements: AiEnhancementSettings;
   overlays: TextOverlay[];
+  stickers: StickerOverlay[];
   captions: CaptionSegment[];
   burnCaptions: boolean;
+  sfxEvents: SfxEvent[];
   music: MusicTrack | null;
   onProgress: (percent: number, stage: string) => void;
   signal: AbortSignal;
@@ -29,23 +36,25 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
     platform,
     highQuality,
     cropToFill,
+    enhancements,
     overlays,
+    stickers,
     captions,
     burnCaptions,
+    sfxEvents,
     music,
     onProgress,
     signal
   } = opts;
 
   if (clips.length === 0) {
-    throw new Error('Add at least one video clip before exporting.');
+    throw new Error('Upload at least one video clip before exporting.');
   }
 
   const spec = PLATFORM_SPECS[platform];
   const width = highQuality ? spec.widthHd : spec.widthFast;
   const height = highQuality ? spec.heightHd : spec.heightFast;
 
-  // Cap canvas dimensions slightly on mobile devices to prevent encoder stalls while keeping exact ratio
   const scaleDown = Math.min(1, 1280 / Math.max(width, height));
   const renderW = Math.round((width * scaleDown) / 2) * 2;
   const renderH = Math.round((height * scaleDown) / 2) * 2;
@@ -61,12 +70,12 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
     0
   );
 
-  // Set up Web Audio mixing destination
-  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const audioCtx = new AudioCtx();
   const audioDest = audioCtx.createMediaStreamDestination();
 
-  // Optional background music playback
   let musicEl: HTMLAudioElement | null = null;
   if (music) {
     musicEl = new Audio(music.url);
@@ -97,7 +106,7 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
 
   const recorder = new MediaRecorder(combinedStream, {
     mimeType,
-    videoBitsPerSecond: highQuality ? 5_000_000 : 2_800_000
+    videoBitsPerSecond: highQuality ? 5_200_000 : 2_800_000
   });
 
   const chunks: BlobPart[] = [];
@@ -115,6 +124,7 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
     await musicEl.play().catch(() => undefined);
   }
 
+  const triggeredSfx = new Set<string>();
   let elapsedGlobal = 0;
 
   try {
@@ -130,14 +140,15 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
       videoEl.volume = clip.muted ? 0 : clip.volume;
       videoEl.playbackRate = clip.speed;
 
-      // Connect clip audio to recorder mix when unmuted
-      let clipGain: GainNode | null = null;
       try {
         const srcNode = audioCtx.createMediaElementSource(videoEl);
-        clipGain = audioCtx.createGain();
-        clipGain.gain.value = clip.muted ? 0 : clip.volume;
-        srcNode.connect(clipGain);
-        clipGain.connect(audioDest);
+        connectVoiceCleanupChain(
+          audioCtx,
+          srcNode,
+          audioDest,
+          enhancements.autoAudioCleanup,
+          clip.muted ? 0 : clip.volume
+        );
       } catch {
         // Fallback if browser restricts media element audio routing
       }
@@ -175,34 +186,41 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
           const localElapsed = Math.max(0, (currentPos - clip.trimStart) / clip.speed);
           const globalTime = elapsedGlobal + localElapsed;
 
+          // Trigger SFX events synced to globalTime
+          for (const sfx of sfxEvents) {
+            if (!triggeredSfx.has(sfx.id) && globalTime >= sfx.atSec) {
+              triggeredSfx.add(sfx.id);
+              playSfxNow(audioCtx, sfx.type, sfx.volume, audioDest);
+            }
+          }
+
           ctx.fillStyle = '#000000';
           ctx.fillRect(0, 0, renderW, renderH);
 
-          const transDur = Math.min(clip.transitionDuration, clipEffectiveDur * 0.6);
-          const transProgress =
-            clip.transitionIn === 'none' || transDur <= 0
-              ? 1
-              : Math.min(1, localElapsed / transDur);
-
-          drawTransitionEffect(
+          drawEnhancedFrame(
             ctx,
             videoEl,
+            clip,
             renderW,
             renderH,
             cropToFill,
-            clip.filter,
-            clip.transitionIn,
-            transProgress
+            enhancements,
+            localElapsed,
+            clipEffectiveDur,
+            globalTime
           );
 
-          drawTextOverlaysAndCaptions(
+          drawOverlaysCaptionsAndBar(
             ctx,
             renderW,
             renderH,
             globalTime,
+            totalDurationSec,
             overlays,
+            stickers,
             captions,
-            burnCaptions
+            burnCaptions,
+            enhancements.viralProgressBar
           );
 
           const pct = Math.min(99, Math.round((globalTime / Math.max(0.1, totalDurationSec)) * 100));

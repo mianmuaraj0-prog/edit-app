@@ -25,8 +25,7 @@ export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
 
       video.onloadedmetadata = () => {
         const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 5;
-        const targetSeek = Math.min(duration * 0.25, 1.5);
-        video.currentTime = targetSeek;
+        video.currentTime = Math.min(duration * 0.25, 1.5);
       };
 
       video.onseeked = () => {
@@ -64,8 +63,177 @@ export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
     muted: false,
     filter: 'natural',
     transitionIn: 'crossfade',
-    transitionDuration: 0.45
+    transitionDuration: 0.4,
+    focusX: 0.5,
+    focusY: 0.42,
+    brightnessBoost: 1,
+    contrastBoost: 1,
+    saturationBoost: 1
   };
+}
+
+/**
+ * Real frame luminance & skin/subject salience detector:
+ * Computes automatic brightness/contrast/saturation corrections AND subject (face) focal anchor.
+ */
+export async function analyzeFrameColorAndFocus(clip: VideoClip): Promise<{
+  focusX: number;
+  focusY: number;
+  brightnessBoost: number;
+  contrastBoost: number;
+  saturationBoost: number;
+}> {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.src = clip.url;
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      video.onloadedmetadata = () => resolve();
+      video.onerror = () => reject();
+    });
+
+    const w = 96;
+    const h = 96;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('no ctx');
+
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 400);
+      video.onseeked = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      video.currentTime = Math.min(clip.durationSec - 0.05, (clip.trimStart + clip.trimEnd) * 0.5);
+    });
+
+    ctx.drawImage(video, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+
+    let lumSum = 0;
+    let lumSqSum = 0;
+    let skinWeightSum = 0;
+    let weightedX = 0;
+    let weightedY = 0;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        lumSum += lum;
+        lumSqSum += lum * lum;
+
+        // Skin-tone / warm subject salience heuristic (biased slightly upper-center for faces)
+        const isSkin = r > 90 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 12;
+        const weight = isSkin ? 3.2 : lum > 95 ? 0.5 : 0.15;
+        skinWeightSum += weight;
+        weightedX += (x / w) * weight;
+        weightedY += (y / h) * weight;
+      }
+    }
+
+    const totalPx = w * h;
+    const avgLum = lumSum / totalPx;
+    const stdLum = Math.sqrt(Math.max(0, lumSqSum / totalPx - avgLum * avgLum));
+
+    const brightnessBoost =
+      avgLum < 85 ? 1.14 : avgLum > 185 ? 0.94 : 1.03;
+    const contrastBoost =
+      stdLum < 42 ? 1.16 : stdLum > 75 ? 0.98 : 1.06;
+    const saturationBoost = 1.08;
+
+    const focusX = skinWeightSum > 0 ? Math.max(0.25, Math.min(0.75, weightedX / skinWeightSum)) : 0.5;
+    const focusY = skinWeightSum > 0 ? Math.max(0.2, Math.min(0.65, weightedY / skinWeightSum)) : 0.42;
+
+    return { focusX, focusY, brightnessBoost, contrastBoost, saturationBoost };
+  } catch {
+    return {
+      focusX: 0.5,
+      focusY: 0.42,
+      brightnessBoost: 1.04,
+      contrastBoost: 1.06,
+      saturationBoost: 1.08
+    };
+  }
+}
+
+export async function generateAutoThumbnail(
+  clip: VideoClip,
+  title: string,
+  accentColor: string,
+  badgeText: string
+): Promise<string | null> {
+  try {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.src = clip.url;
+
+    await new Promise<void>((resolve, reject) => {
+      video.onloadedmetadata = () => resolve();
+      video.onerror = () => reject();
+    });
+
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, 450);
+      video.onseeked = () => {
+        clearTimeout(t);
+        resolve();
+      };
+      video.currentTime = Math.min(clip.durationSec - 0.05, clip.trimStart + (clip.trimEnd - clip.trimStart) * 0.45);
+    });
+
+    const cw = 960;
+    const ch = 540;
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const vw = video.videoWidth || cw;
+    const vh = video.videoHeight || ch;
+    const scale = Math.max(cw / vw, ch / vh);
+    const dw = vw * scale;
+    const dh = vh * scale;
+    ctx.filter = 'contrast(1.14) saturate(1.22)';
+    ctx.drawImage(video, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+    ctx.filter = 'none';
+
+    // Gradient overlay
+    const grad = ctx.createLinearGradient(0, 0, 0, ch);
+    grad.addColorStop(0, 'rgba(11,13,18,0.18)');
+    grad.addColorStop(1, 'rgba(11,13,18,0.92)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, cw, ch);
+
+    // Style badge
+    ctx.fillStyle = accentColor;
+    ctx.beginPath();
+    ctx.roundRect(40, ch - 165, 190, 38, 99);
+    ctx.fill();
+    ctx.fillStyle = '#0b0d12';
+    ctx.font = '700 18px "Space Grotesk", sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeText.toUpperCase(), 58, ch - 146);
+
+    // Bold title
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 44px "Space Grotesk", sans-serif';
+    const cleanTitle = title.slice(0, 38);
+    ctx.fillText(cleanTitle, 40, ch - 82);
+
+    return canvas.toDataURL('image/jpeg', 0.88);
+  } catch {
+    return clip.thumbnailUrl || null;
+  }
 }
 
 export async function extractClipKeyframesBase64(

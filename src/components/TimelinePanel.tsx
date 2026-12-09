@@ -29,7 +29,8 @@ const TRANSITIONS: Array<{ id: TransitionType; label: string }> = [
   { id: 'crossfade', label: 'Crossfade' },
   { id: 'fadeBlack', label: 'Fade Black' },
   { id: 'slideLeft', label: 'Slide' },
-  { id: 'zoomPop', label: 'Zoom Pop' }
+  { id: 'zoomPop', label: 'Zoom Pop' },
+  { id: 'flashCut', label: 'Flash Cut' }
 ];
 
 const FILTERS: Array<{ id: ColorFilter; label: string }> = [
@@ -38,6 +39,8 @@ const FILTERS: Array<{ id: ColorFilter; label: string }> = [
   { id: 'cinemaWarm', label: 'Cinema' },
   { id: 'crispCool', label: 'Crisp' },
   { id: 'punchy', label: 'Punchy' },
+  { id: 'islamicGold', label: 'Islamic Gold' },
+  { id: 'gamingNeon', label: 'Gaming Neon' },
   { id: 'bw', label: 'B&W' }
 ];
 
@@ -75,7 +78,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <div>
             <h3 style={{ fontSize: 16 }}>Clips &amp; Merge Timeline ({clips.length})</h3>
             <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
-              Upload multiple clips — they merge automatically in order.
+              Upload raw videos — AI cuts silences or let you trim &amp; merge manually.
             </p>
           </div>
           <button
@@ -175,11 +178,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 {selectedClip.name}
               </h4>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                {selectedClip.width}×{selectedClip.height} · Source {formatTime(selectedClip.durationSec, true)}
+                {selectedClip.width}×{selectedClip.height} · Source {formatTime(selectedClip.durationSec, true)} · Focus{' '}
+                {Math.round(selectedClip.focusX * 100)}%,{Math.round(selectedClip.focusY * 100)}%
               </div>
               {selectedClip.aiNote && (
                 <div style={{ fontSize: 12, color: 'var(--indigo)', marginTop: 3 }}>
-                  AI Note: {selectedClip.aiNote}
+                  AI: {selectedClip.aiNote}
                 </div>
               )}
             </div>
@@ -263,7 +267,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Speed:</span>
-              {[0.75, 1, 1.25, 1.5].map((spd) => (
+              {[0.75, 1, 1.15, 1.35, 1.5].map((spd) => (
                 <button
                   key={spd}
                   type="button"
@@ -288,7 +292,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           {/* Transition In */}
           <div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
-              Transition Into Clip
+              Transition Pack
             </div>
             <div className="scroll-row">
               {TRANSITIONS.map((t) => (
@@ -307,7 +311,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           {/* Color Filter */}
           <div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
-              Color Grade
+              Color Grade Pack
             </div>
             <div className="scroll-row">
               {FILTERS.map((f) => (

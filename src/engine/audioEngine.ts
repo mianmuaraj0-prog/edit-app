@@ -1,6 +1,9 @@
+import { EditorStyleMode, SfxType } from '../types/editor';
+
 export interface BuiltinMusicPreset {
   id: string;
   name: string;
+  style: EditorStyleMode;
   bpm: number;
   vibe: string;
   durationSec: number;
@@ -8,39 +11,162 @@ export interface BuiltinMusicPreset {
 
 export const BUILTIN_MUSIC_PRESETS: BuiltinMusicPreset[] = [
   {
-    id: 'upbeat-reels',
-    name: 'Neon Pulse (Upbeat Reels)',
-    bpm: 120,
-    vibe: 'Energetic pop synth & kick groove',
+    id: 'islamic-nasheed',
+    name: 'Noor Serenity (Islamic Nasheed & Duff)',
+    style: 'islamic',
+    bpm: 78,
+    vibe: 'Warm vocal harmonic pad & gentle frame-drum duff rhythm',
+    durationSec: 32
+  },
+  {
+    id: 'funny-bounce',
+    name: 'Quirky Bounce (Funny Meme)',
+    style: 'funny',
+    bpm: 126,
+    vibe: 'Playful pizzicato plucks & bouncy comedy beat',
     durationSec: 30
   },
   {
-    id: 'lofi-vlog',
-    name: 'Warm Tape (Lo-Fi Vlog)',
-    bpm: 84,
-    vibe: 'Chill Rhodes chords & soft vinyl beat',
+    id: 'cinematic-swell',
+    name: 'Horizon Pulse (Cinematic Score)',
+    style: 'cinematic',
+    bpm: 92,
+    vibe: 'Lush cinema pads, deep sub-bass & atmospheric swell',
+    durationSec: 32
+  },
+  {
+    id: 'gaming-synth',
+    name: 'Hyper Arena (Gaming Energy)',
+    style: 'gaming',
+    bpm: 138,
+    vibe: 'Fast cyber synth bass, crisp hats & arena lead',
     durationSec: 30
   },
   {
-    id: 'cinema-rise',
-    name: 'Horizon Drive (Cinematic)',
-    bpm: 100,
-    vibe: 'Atmospheric pads & deep pulse',
+    id: 'vlog-lofi',
+    name: 'Warm Tape (Vlog Lo-Fi)',
+    style: 'vlog',
+    bpm: 86,
+    vibe: 'Relaxed electric keys & soft cozy percussion',
     durationSec: 30
   },
   {
-    id: 'tech-clean',
-    name: 'Crisp Frame (Tutorial Clean)',
+    id: 'business-clean',
+    name: 'Executive Flow (Business Clean)',
+    style: 'business',
     bpm: 108,
-    vibe: 'Minimal pluck & subtle percussion',
+    vibe: 'Modern minimal corporate pulse & bright chime',
     durationSec: 30
   }
 ];
 
+export interface ActiveSpeechWindow {
+  startSec: number;
+  endSec: number;
+  avgEnergy: number;
+}
+
+/**
+ * Real Web Audio API silence, pause, and speech-burst detector.
+ * Decodes the clip's audio waveform to identify active speech/action segments
+ * so silent pauses & dead air can be cut out automatically.
+ */
+export async function detectActiveAudioSegments(
+  file: File,
+  durationSec: number
+): Promise<{
+  activeWindows: ActiveSpeechWindow[];
+  silentSecondsRemoved: number;
+  silenceSegmentsCount: number;
+  energyBuckets: number[];
+}> {
+  const bucketCount = Math.max(12, Math.min(80, Math.round(durationSec * 4)));
+  const energyBuckets = await analyzeFileAudioEnergy(file, bucketCount);
+  const bucketDur = durationSec / Math.max(1, energyBuckets.length);
+
+  // Adaptive threshold based on median/peak energy
+  const maxE = Math.max(...energyBuckets, 10);
+  const threshold = Math.max(8, Math.min(24, maxE * 0.22));
+
+  const windows: ActiveSpeechWindow[] = [];
+  let inSpeech = false;
+  let winStart = 0;
+  let energySum = 0;
+  let energyCnt = 0;
+  let silentBuckets = 0;
+  let silenceDrops = 0;
+
+  for (let i = 0; i < energyBuckets.length; i++) {
+    const e = energyBuckets[i];
+    const t = i * bucketDur;
+    if (e >= threshold) {
+      if (!inSpeech) {
+        inSpeech = true;
+        winStart = Math.max(0, t - 0.12); // keep 120ms pre-roll breath
+        energySum = e;
+        energyCnt = 1;
+      } else {
+        energySum += e;
+        energyCnt++;
+      }
+    } else {
+      silentBuckets++;
+      if (inSpeech) {
+        // Require at least 2 consecutive silent buckets (~0.5s) to cut pause
+        const nextE = energyBuckets[i + 1] ?? 0;
+        if (nextE < threshold) {
+          const end = Math.min(durationSec, t + 0.15);
+          if (end - winStart >= 0.65) {
+            windows.push({
+              startSec: Number(winStart.toFixed(2)),
+              endSec: Number(end.toFixed(2)),
+              avgEnergy: Math.round(energySum / Math.max(1, energyCnt))
+            });
+            silenceDrops++;
+          }
+          inSpeech = false;
+        }
+      }
+    }
+  }
+
+  if (inSpeech) {
+    windows.push({
+      startSec: Number(winStart.toFixed(2)),
+      endSec: Number(durationSec.toFixed(2)),
+      avgEnergy: Math.round(energySum / Math.max(1, energyCnt))
+    });
+  }
+
+  // Merge adjacent windows separated by tiny <0.35s gaps
+  const merged: ActiveSpeechWindow[] = [];
+  for (const w of windows) {
+    const prev = merged[merged.length - 1];
+    if (prev && w.startSec - prev.endSec < 0.35) {
+      prev.endSec = w.endSec;
+      prev.avgEnergy = Math.round((prev.avgEnergy + w.avgEnergy) / 2);
+    } else {
+      merged.push({ ...w });
+    }
+  }
+
+  const activeSum = merged.reduce((s, w) => s + (w.endSec - w.startSec), 0);
+  const removedSec = Math.max(0, Number((durationSec - activeSum).toFixed(1)));
+
+  return {
+    activeWindows: merged.length > 0 ? merged : [{ startSec: 0, endSec: durationSec, avgEnergy: 50 }],
+    silentSecondsRemoved: merged.length > 0 ? removedSec : 0,
+    silenceSegmentsCount: Math.max(0, silenceDrops - (silentBuckets < 2 ? 1 : 0)),
+    energyBuckets
+  };
+}
+
 export async function analyzeFileAudioEnergy(file: File, buckets: number): Promise<number[]> {
   try {
-    const arrayBuffer = await file.slice(0, 12 * 1024 * 1024).arrayBuffer();
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const arrayBuffer = await file.slice(0, 16 * 1024 * 1024).arrayBuffer();
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
     const decoded = await ctx.decodeAudioData(arrayBuffer);
     const channel = decoded.getChannelData(0);
@@ -58,12 +184,12 @@ export async function analyzeFileAudioEnergy(file: File, buckets: number): Promi
         count++;
       }
       const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
-      scores.push(Math.min(100, Math.round(rms * 280)));
+      scores.push(Math.min(100, Math.round(rms * 300)));
     }
     await ctx.close();
     return scores;
   } catch {
-    return Array.from({ length: buckets }, () => 30);
+    return Array.from({ length: buckets }, () => 32);
   }
 }
 
@@ -84,29 +210,154 @@ export async function inspectAudioDuration(file: File): Promise<number> {
 }
 
 /**
- * Generates a royalty-free synthesized studio music track as a local WAV Blob URL
- * so built-in tracks work 100% offline, in preview, and in MediaRecorder export.
+ * Builds a real Web Audio API cleanup & voice enhancement chain:
+ * High-pass 85Hz (cuts rumble/wind noise) -> Presence 2.8kHz (+4dB vocal clarity) -> Compressor (levels voice)
+ */
+export function connectVoiceCleanupChain(
+  audioCtx: AudioContext,
+  source: AudioNode,
+  destination: AudioNode,
+  enabled: boolean,
+  gainValue: number
+): GainNode {
+  const outGain = audioCtx.createGain();
+  outGain.gain.value = gainValue;
+
+  if (!enabled) {
+    source.connect(outGain);
+    outGain.connect(destination);
+    return outGain;
+  }
+
+  const highPass = audioCtx.createBiquadFilter();
+  highPass.type = 'highpass';
+  highPass.frequency.value = 85;
+
+  const lowPass = audioCtx.createBiquadFilter();
+  lowPass.type = 'lowpass';
+  lowPass.frequency.value = 11500;
+
+  const presenceBoost = audioCtx.createBiquadFilter();
+  presenceBoost.type = 'peaking';
+  presenceBoost.frequency.value = 2800;
+  presenceBoost.Q.value = 1.2;
+  presenceBoost.gain.value = 4.2;
+
+  const compressor = audioCtx.createDynamicsCompressor();
+  compressor.threshold.value = -20;
+  compressor.knee.value = 18;
+  compressor.ratio.value = 3.5;
+  compressor.attack.value = 0.005;
+  compressor.release.value = 0.16;
+
+  source.connect(highPass);
+  highPass.connect(lowPass);
+  lowPass.connect(presenceBoost);
+  presenceBoost.connect(compressor);
+  compressor.connect(outGain);
+  outGain.connect(destination);
+  return outGain;
+}
+
+/**
+ * Synthesizes sound effects cleanly via Web Audio API into AudioBuffers
+ * for zero-latency playback in both Preview and MediaRecorder Export.
+ */
+export function synthesizeSfxBuffer(audioCtx: AudioContext, type: SfxType): AudioBuffer {
+  const sr = audioCtx.sampleRate;
+  const dur = type === 'whoosh' || type === 'impact' ? 0.45 : 0.32;
+  const len = Math.floor(sr * dur);
+  const buf = audioCtx.createBuffer(1, len, sr);
+  const ch = buf.getChannelData(0);
+
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const norm = t / dur;
+    let sample = 0;
+
+    if (type === 'pop') {
+      const f = 520 * Math.exp(-t * 14) + 180;
+      sample = Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 18) * 0.7;
+    } else if (type === 'boing') {
+      const f = 240 + Math.sin(t * 42) * 95 + t * 280;
+      sample = Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 6.5) * 0.65;
+    } else if (type === 'whoosh') {
+      const noise = (Math.sin(t * 18432.7) * 43758.54) % 1;
+      const env = Math.sin(norm * Math.PI);
+      sample = noise * env * 0.35;
+    } else if (type === 'impact') {
+      const sub = Math.sin(2 * Math.PI * (120 * Math.exp(-t * 8) + 38) * t) * Math.exp(-t * 7);
+      const click = ((Math.sin(t * 14521.1) * 43758.54) % 1) * Math.exp(-t * 28) * 0.4;
+      sample = (sub + click) * 0.85;
+    } else if (type === 'chime') {
+      sample =
+        (Math.sin(2 * Math.PI * 880 * t) * 0.45 + Math.sin(2 * Math.PI * 1318.5 * t) * 0.35) *
+        Math.exp(-t * 8.5);
+    } else if (type === 'laser') {
+      const f = 1400 * Math.exp(-t * 11) + 140;
+      sample = Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 10) * 0.55;
+    }
+
+    ch[i] = Math.max(-0.95, Math.min(0.95, sample));
+  }
+  return buf;
+}
+
+export function playSfxNow(audioCtx: AudioContext, type: SfxType, volume = 0.55, destination?: AudioNode) {
+  const buf = synthesizeSfxBuffer(audioCtx, type);
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  const gain = audioCtx.createGain();
+  gain.gain.value = volume;
+  src.connect(gain);
+  gain.connect(destination || audioCtx.destination);
+  src.start();
+}
+
+export function getPresetForStyle(style: EditorStyleMode): BuiltinMusicPreset {
+  return BUILTIN_MUSIC_PRESETS.find((p) => p.style === style) || BUILTIN_MUSIC_PRESETS[0];
+}
+
+/**
+ * Generates style-tailored royalty-free WAV tracks offline in the browser.
+ * Includes serene Nasheed vocal-pad + frame-drum Duff for Islamic Mode,
+ * playful bounce for Funny Mode, intense synthwave for Gaming, etc.
  */
 export function synthesizePresetMusicUrl(preset: BuiltinMusicPreset): string {
   const sampleRate = 22050;
-  const totalSamples = sampleRate * preset.durationSec;
+  const totalSamples = Math.floor(sampleRate * preset.durationSec);
   const buffer = new Float32Array(totalSamples);
   const beatSec = 60 / preset.bpm;
 
   const chords =
-    preset.id === 'lofi-vlog'
+    preset.style === 'islamic'
       ? [
-          [261.63, 329.63, 392.0, 493.88],
-          [220.0, 261.63, 329.63, 392.0],
-          [174.61, 220.0, 261.63, 349.23],
-          [196.0, 246.94, 293.66, 392.0]
+          // Hijaz / serene Maqam-inspired harmonic intervals (D, F#, G, A, D5)
+          [146.83, 220.0, 293.66, 369.99],
+          [146.83, 220.0, 293.66, 349.23],
+          [130.81, 196.0, 261.63, 329.63],
+          [146.83, 220.0, 293.66, 369.99]
         ]
-      : preset.id === 'cinema-rise'
+      : preset.style === 'funny'
       ? [
-          [130.81, 196.0, 261.63, 311.13],
-          [116.54, 174.61, 233.08, 293.66],
-          [103.83, 155.56, 207.65, 261.63],
-          [98.0, 146.83, 196.0, 246.94]
+          [261.63, 329.63, 392.0, 523.25],
+          [293.66, 349.23, 440.0, 587.33],
+          [246.94, 293.66, 392.0, 493.88],
+          [261.63, 329.63, 392.0, 523.25]
+        ]
+      : preset.style === 'cinematic'
+      ? [
+          [110.0, 164.81, 220.0, 261.63],
+          [87.31, 130.81, 174.61, 220.0],
+          [98.0, 146.83, 196.0, 246.94],
+          [82.41, 123.47, 164.81, 196.0]
+        ]
+      : preset.style === 'gaming'
+      ? [
+          [110.0, 220.0, 261.63, 329.63],
+          [98.0, 196.0, 246.94, 293.66],
+          [87.31, 174.61, 220.0, 261.63],
+          [103.83, 207.65, 246.94, 329.63]
         ]
       : [
           [220.0, 277.18, 329.63, 440.0],
@@ -121,33 +372,50 @@ export function synthesizePresetMusicUrl(preset: BuiltinMusicPreset): string {
     const barIndex = Math.floor(t / (beatSec * 4)) % chords.length;
     const chord = chords[barIndex];
 
-    // Warm pad / chord layer
-    let pad = 0;
-    for (let c = 0; c < chord.length; c++) {
-      pad += Math.sin(2 * Math.PI * chord[c] * t) * (0.055 / chord.length);
+    let sample = 0;
+
+    if (preset.style === 'islamic') {
+      // Warm choir-like humming pad (sine + soft 2nd harmonic)
+      let choir = 0;
+      for (let c = 0; c < chord.length; c++) {
+        choir += Math.sin(2 * Math.PI * chord[c] * t) * 0.045;
+        choir += Math.sin(2 * Math.PI * chord[c] * 2 * t) * 0.012;
+      }
+      // Frame-drum (Duff) "Dum - Tak - Tak" pattern
+      const duffDum = Math.sin(2 * Math.PI * (88 * Math.exp(-beatPos * 9) + 52) * t) * Math.exp(-beatPos * 10) * 0.22;
+      const offPos = ((t + beatSec * 0.5) % beatSec) / beatSec;
+      const duffTak =
+        (((Math.sin(t * 8911.3) * 43758.54) % 1) * 0.05 +
+          Math.sin(2 * Math.PI * 240 * t) * 0.06) *
+        Math.exp(-offPos * 18);
+      sample = choir + duffDum + duffTak;
+    } else if (preset.style === 'funny') {
+      const eighthIdx = Math.floor(t / (beatSec / 2)) % chord.length;
+      const eighthPos = (t % (beatSec / 2)) / (beatSec / 2);
+      const pizz = Math.sin(2 * Math.PI * chord[eighthIdx] * t) * Math.exp(-eighthPos * 12) * 0.14;
+      const bass = Math.sin(2 * Math.PI * (chord[0] * 0.5) * t) * Math.exp(-beatPos * 8) * 0.18;
+      sample = pizz + bass;
+    } else if (preset.style === 'gaming') {
+      const sixteenth = Math.floor(t / (beatSec / 4)) % chord.length;
+      const bass = (Math.sin(2 * Math.PI * (chord[0] * 0.5) * t) > 0 ? 1 : -1) * 0.08;
+      const arp = Math.sin(2 * Math.PI * chord[sixteenth] * 2 * t) * 0.07;
+      const kick = Math.sin(2 * Math.PI * (135 * Math.exp(-beatPos * 16) + 45) * t) * Math.exp(-beatPos * 12) * 0.28;
+      sample = bass + arp + kick;
+    } else {
+      let pad = 0;
+      for (let c = 0; c < chord.length; c++) {
+        pad += Math.sin(2 * Math.PI * chord[c] * t) * (0.055 / chord.length);
+      }
+      const eighthIdx = Math.floor(t / (beatSec / 2)) % chord.length;
+      const eighthPos = (t % (beatSec / 2)) / (beatSec / 2);
+      const arp = Math.sin(2 * Math.PI * chord[eighthIdx] * 1.5 * t) * Math.exp(-eighthPos * 7) * 0.07;
+      const kick = Math.sin(2 * Math.PI * (110 * Math.exp(-beatPos * 13) + 42) * t) * Math.exp(-beatPos * 11) * 0.2;
+      sample = pad + arp + kick;
     }
 
-    // Soft pluck arpeggio on eighth notes
-    const eighthIdx = Math.floor(t / (beatSec / 2)) % chord.length;
-    const eighthPos = (t % (beatSec / 2)) / (beatSec / 2);
-    const pluckEnv = Math.exp(-eighthPos * 6.5);
-    const arpFreq = chord[eighthIdx] * (preset.id === 'tech-clean' ? 2 : 1.5);
-    const pluck = Math.sin(2 * Math.PI * arpFreq * t) * pluckEnv * 0.08;
-
-    // Kick drum pulse on each beat
-    const kickFreq = 110 * Math.exp(-beatPos * 14) + 42;
-    const kickEnv = Math.exp(-beatPos * 11);
-    const kick = Math.sin(2 * Math.PI * kickFreq * t) * kickEnv * (preset.id === 'lofi-vlog' ? 0.16 : 0.24);
-
-    // Subtle hi-hat on off-beats
-    const hatPos = ((t + beatSec * 0.5) % beatSec) / beatSec;
-    const hatEnv = Math.exp(-hatPos * 28);
-    const hat = ((Math.sin(t * 9731.3) * 43758.54) % 1) * hatEnv * 0.035;
-
-    // Gentle fade in/out for seamless loop
     const fadeIn = Math.min(1, t / 0.6);
     const fadeOut = Math.min(1, (preset.durationSec - t) / 0.8);
-    buffer[i] = Math.max(-0.9, Math.min(0.9, (pad + pluck + kick + hat) * fadeIn * fadeOut));
+    buffer[i] = Math.max(-0.9, Math.min(0.9, sample * fadeIn * fadeOut));
   }
 
   const wavBlob = encodeFloat32ToWav(buffer, sampleRate);
