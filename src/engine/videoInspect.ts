@@ -69,7 +69,14 @@ export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
     focusY: 0.42,
     brightnessBoost: 1,
     contrastBoost: 1,
-    saturationBoost: 1
+    saturationBoost: 1,
+    chromaKey: {
+      enabled: false,
+      keyColor: 'green',
+      customHex: '#00d700',
+      similarity: 0.34,
+      smoothness: 0.08
+    }
   };
 }
 

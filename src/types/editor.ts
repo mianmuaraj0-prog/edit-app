@@ -1,4 +1,5 @@
-export type TargetPlatform = 'reels' | 'tiktok' | 'shorts' | 'youtube';
+export type TargetPlatform = 'reels' | 'tiktok' | 'shorts' | 'facebook' | 'youtube';
+export type ExportQuality = 'hd' | 'fhd' | '4k';
 
 export interface PlatformSpec {
   id: TargetPlatform;
@@ -8,8 +9,10 @@ export interface PlatformSpec {
   aspectRatio: number;
   widthHd: number;
   heightHd: number;
-  widthFast: number;
-  heightFast: number;
+  widthFhd: number;
+  heightFhd: number;
+  width4k: number;
+  height4k: number;
   maxRecommendedSec: number;
   hint: string;
 }
@@ -18,54 +21,77 @@ export const PLATFORM_SPECS: Record<TargetPlatform, PlatformSpec> = {
   reels: {
     id: 'reels',
     label: 'Instagram Reels',
-    shortLabel: 'Reels',
+    shortLabel: 'IG Reels',
     ratioLabel: '9:16',
     aspectRatio: 9 / 16,
-    widthHd: 1080,
-    heightHd: 1920,
-    widthFast: 720,
-    heightFast: 1280,
+    widthHd: 720,
+    heightHd: 1280,
+    widthFhd: 1080,
+    heightFhd: 1920,
+    width4k: 2160,
+    height4k: 3840,
     maxRecommendedSec: 60,
-    hint: '9:16 vertical · Islamic/News banners, speaker focus & auto captions'
+    hint: '9:16 vertical · Custom frame, banners, Urdu/English captions & B-roll'
   },
   tiktok: {
     id: 'tiktok',
-    label: 'TikTok Mode',
+    label: 'TikTok Reels',
     shortLabel: 'TikTok',
     ratioLabel: '9:16',
     aspectRatio: 9 / 16,
-    widthHd: 1080,
-    heightHd: 1920,
-    widthFast: 720,
-    heightFast: 1280,
+    widthHd: 720,
+    heightHd: 1280,
+    widthFhd: 1080,
+    heightFhd: 1920,
+    width4k: 2160,
+    height4k: 3840,
     maxRecommendedSec: 60,
-    hint: '9:16 vertical · Fast hook, top/bottom headlines & viral captions'
+    hint: '9:16 vertical · Fast pacing, speaker focus & bold captions'
   },
   shorts: {
     id: 'shorts',
     label: 'YouTube Shorts',
-    shortLabel: 'Shorts',
+    shortLabel: 'YT Shorts',
     ratioLabel: '9:16',
     aspectRatio: 9 / 16,
-    widthHd: 1080,
-    heightHd: 1920,
-    widthFast: 720,
-    heightFast: 1280,
+    widthHd: 720,
+    heightHd: 1280,
+    widthFhd: 1080,
+    heightFhd: 1920,
+    width4k: 2160,
+    height4k: 3840,
     maxRecommendedSec: 58,
     hint: '9:16 vertical under 58s · Retention cuts & crisp vocal clarity'
   },
+  facebook: {
+    id: 'facebook',
+    label: 'Facebook Reels',
+    shortLabel: 'FB Reels',
+    ratioLabel: '9:16',
+    aspectRatio: 9 / 16,
+    widthHd: 720,
+    heightHd: 1280,
+    widthFhd: 1080,
+    heightFhd: 1920,
+    width4k: 2160,
+    height4k: 3840,
+    maxRecommendedSec: 90,
+    hint: '9:16 vertical · High readability banners & Urdu/English subtitles'
+  },
   youtube: {
     id: 'youtube',
-    label: 'YouTube Video',
+    label: 'YouTube 16:9',
     shortLabel: 'YouTube',
     ratioLabel: '16:9',
     aspectRatio: 16 / 9,
-    widthHd: 1920,
-    heightHd: 1080,
-    widthFast: 1280,
-    heightFast: 720,
+    widthHd: 1280,
+    heightHd: 720,
+    widthFhd: 1920,
+    heightFhd: 1080,
+    width4k: 3840,
+    height4k: 2160,
     maxRecommendedSec: 600,
-    hint: '16:9 widescreen · News broadcast frame & studio color grading'
+    hint: '16:9 widescreen · Studio broadcast frame & 4K export ready'
   }
 };
 
@@ -74,26 +100,27 @@ export type ReelTemplateId =
   | 'breaking_news'
   | 'political_news'
   | 'podcast'
-  | 'motivational'
   | 'youtube_shorts'
-  | 'instagram_reels';
+  | 'facebook_reels'
+  | 'instagram_reels'
+  | 'tiktok_reels';
 
 export type EditorStyleMode =
   | 'islamic'
-  | 'funny'
+  | 'business'
   | 'cinematic'
-  | 'gaming'
   | 'vlog'
-  | 'business';
+  | 'funny'
+  | 'gaming';
 
 export type HeadlineLanguage = 'bilingual' | 'urdu' | 'arabic' | 'english';
 
 export type FontFamilyKey =
   | 'urdu'
   | 'arabic'
+  | 'news_condensed'
   | 'english_bold'
-  | 'english_clean'
-  | 'news_condensed';
+  | 'english_clean';
 
 export const FONT_FAMILIES: Record<FontFamilyKey, { label: string; css: string; rtlDefault?: boolean }> = {
   urdu: {
@@ -182,8 +209,8 @@ export interface BackgroundConfig {
   gradientEnd: string;
   gradientAngle: number;
   imageUrl: string | null;
-  videoScale: number; // 0.52..1.0 inside 9:16 template frame
-  videoOffsetY: number; // -0.2..0.2 vertical shift
+  videoScale: number;
+  videoOffsetY: number;
   videoCornerRadius: number;
   videoBorderColor: string;
   videoBorderWidth: number;
@@ -204,6 +231,32 @@ export interface HeadlineBannerConfig {
   tickerScroll: boolean;
 }
 
+export interface SideOverlaySlotConfig {
+  enabled: boolean;
+  text: string;
+  bgColor: string;
+  textColor: string;
+  fontFamily: FontFamilyKey;
+  fontSize: number;
+  strokeColor: string;
+  strokeWidth: number;
+  shadowBlur: number;
+  imageUrl: string | null;
+  y: number; // 0.25..0.75
+}
+
+export interface LogoAreaConfig {
+  enabled: boolean;
+  text: string;
+  imageUrl: string | null;
+  x: number;
+  y: number;
+  size: number;
+  opacity: number;
+  bgColor: string;
+  textColor: string;
+}
+
 export interface WatermarkConfig {
   enabled: boolean;
   text: string;
@@ -214,67 +267,200 @@ export interface WatermarkConfig {
   opacity: number;
 }
 
+export interface FrameSystemConfig {
+  topBanner: HeadlineBannerConfig;
+  bottomBanner: HeadlineBannerConfig;
+  leftOverlay: SideOverlaySlotConfig;
+  rightOverlay: SideOverlaySlotConfig;
+  logoArea: LogoAreaConfig;
+  watermark: WatermarkConfig;
+  customFrameUrl: string | null;
+  customFrameOpacity: number;
+}
+
+export interface SavedReelTemplate {
+  id: string;
+  name: string;
+  savedAt: number;
+  platform: TargetPlatform;
+  styleMode: EditorStyleMode;
+  frame: FrameSystemConfig;
+  background: BackgroundConfig;
+}
+
+export interface ChromaKeySettings {
+  enabled: boolean;
+  keyColor: 'green' | 'blue' | 'custom';
+  customHex: string;
+  similarity: number; // 0.1..0.65
+  smoothness: number; // 0.02..0.25
+}
+
+export interface VideoOverlayClip {
+  id: string;
+  name: string;
+  url: string;
+  durationSec: number;
+  startSec: number;
+  endSec: number;
+  x: number;
+  y: number;
+  scale: number; // 0.2..0.95
+  opacity: number;
+  muted: boolean;
+  chromaKey: ChromaKeySettings;
+}
+
 export interface ImageOverlay {
   id: string;
   name: string;
   url: string;
   startSec: number;
   endSec: number;
-  x: number; // 0..1
-  y: number; // 0..1
-  scale: number; // fraction of canvas width 0.08..0.9
+  x: number;
+  y: number;
+  scale: number;
   opacity: number;
+  topicTag?: string;
+}
+
+export type MotionGraphicType =
+  | 'live_pulse'
+  | 'audio_spectrum'
+  | 'islamic_glow'
+  | 'subscribe_cta'
+  | 'breaking_alert';
+
+export interface MotionGraphicItem {
+  id: string;
+  type: MotionGraphicType;
+  label: string;
+  startSec: number;
+  endSec: number;
+  x: number;
+  y: number;
+  accentColor: string;
+}
+
+export interface TopicVisualSuggestion {
+  id: string;
+  kind: 'image' | 'motion_plate';
+  title: string;
+  topic: string;
+  url: string;
+  sourceLabel: string;
+  suggestedStartSec: number;
+  suggestedEndSec: number;
 }
 
 export interface ReelTemplateSpec {
   id: ReelTemplateId;
   label: string;
-  category: 'Islamic' | 'News' | 'Creator' | 'Social';
+  category: 'Islamic' | 'News' | 'Podcast' | 'Social';
   description: string;
   recommendedStyle: EditorStyleMode;
   recommendedPlatform: TargetPlatform;
   accent: string;
-  topBanner: HeadlineBannerConfig;
-  bottomBanner: HeadlineBannerConfig;
+  frame: FrameSystemConfig;
   background: BackgroundConfig;
 }
+
+const DEFAULT_SIDE_LEFT: SideOverlaySlotConfig = {
+  enabled: false,
+  text: 'LIVE',
+  bgColor: 'rgba(220, 38, 38, 0.9)',
+  textColor: '#ffffff',
+  fontFamily: 'english_bold',
+  fontSize: 18,
+  strokeColor: '#000000',
+  strokeWidth: 0,
+  shadowBlur: 6,
+  imageUrl: null,
+  y: 0.34
+};
+
+const DEFAULT_SIDE_RIGHT: SideOverlaySlotConfig = {
+  enabled: false,
+  text: 'HD REEL',
+  bgColor: 'rgba(15, 23, 42, 0.86)',
+  textColor: '#facc15',
+  fontFamily: 'english_bold',
+  fontSize: 17,
+  strokeColor: '#000000',
+  strokeWidth: 0,
+  shadowBlur: 6,
+  imageUrl: null,
+  y: 0.34
+};
 
 export const REEL_TEMPLATES: ReelTemplateSpec[] = [
   {
     id: 'islamic_lecture',
     label: 'Islamic Lecture',
     category: 'Islamic',
-    description: 'Emerald & gold calligraphy banners + speaker spotlight + Urdu/Arabic support',
+    description: 'Emerald & gold Urdu/Arabic calligraphy banners + speaker focus',
     recommendedStyle: 'islamic',
     recommendedPlatform: 'reels',
     accent: '#18d69b',
-    topBanner: {
-      enabled: true,
-      tag: 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ',
-      text: 'دل کو بدل دینے والا بیان • Watch Till End',
-      bgColor: '#0c3b2e',
-      textColor: '#f7e7b4',
-      accentColor: '#d4af37',
-      fontFamily: 'urdu',
-      fontSize: 30,
-      strokeColor: '#041f18',
-      strokeWidth: 3,
-      shadowBlur: 10,
-      tickerScroll: false
-    },
-    bottomBanner: {
-      enabled: true,
-      tag: 'ISLAMIC REMINDER',
-      text: 'حَسْبُنَا اللّٰهُ وَنِعْمَ الْوَكِيلُ • Share For Sadaqah Jariyah',
-      bgColor: '#092b22',
-      textColor: '#ffffff',
-      accentColor: '#18d69b',
-      fontFamily: 'arabic',
-      fontSize: 23,
-      strokeColor: '#000000',
-      strokeWidth: 2,
-      shadowBlur: 6,
-      tickerScroll: false
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ',
+        text: 'دل کو بدل دینے والا بیان • Watch Till End',
+        bgColor: '#0c3b2e',
+        textColor: '#f7e7b4',
+        accentColor: '#d4af37',
+        fontFamily: 'urdu',
+        fontSize: 30,
+        strokeColor: '#041f18',
+        strokeWidth: 3,
+        shadowBlur: 10,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: true,
+        tag: 'ISLAMIC REMINDER',
+        text: 'حَسْبُنَا اللّٰهُ وَنِعْمَ الْوَكِيلُ • Share For Sadaqah Jariyah',
+        bgColor: '#092b22',
+        textColor: '#ffffff',
+        accentColor: '#18d69b',
+        fontFamily: 'arabic',
+        fontSize: 23,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 6,
+        tickerScroll: false
+      },
+      leftOverlay: {
+        ...DEFAULT_SIDE_LEFT,
+        enabled: true,
+        text: '🌙 BAYAN',
+        bgColor: 'rgba(12, 59, 46, 0.92)',
+        textColor: '#f7e7b4'
+      },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: true,
+        text: '🌙 NOOR',
+        imageUrl: null,
+        x: 0.86,
+        y: 0.14,
+        size: 56,
+        opacity: 0.92,
+        bgColor: 'rgba(12, 59, 46, 0.88)',
+        textColor: '#f7e7b4'
+      },
+      watermark: {
+        enabled: true,
+        text: '@IslamicReminders',
+        x: 0.5,
+        y: 0.84,
+        fontSize: 17,
+        color: '#f7e7b4',
+        opacity: 0.65
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
     },
     background: {
       mode: 'gradient',
@@ -294,37 +480,75 @@ export const REEL_TEMPLATES: ReelTemplateSpec[] = [
     id: 'breaking_news',
     label: 'Breaking News',
     category: 'News',
-    description: 'High-impact red/white broadcast top headline & live bottom news ticker',
+    description: 'Broadcast crimson top strap, live ticker bottom & news desk badges',
     recommendedStyle: 'business',
     recommendedPlatform: 'reels',
     accent: '#ff3b4e',
-    topBanner: {
-      enabled: true,
-      tag: 'BREAKING NEWS',
-      text: 'اہم خبر • بڑا اعلان سامنے آگیا',
-      bgColor: '#b91c1c',
-      textColor: '#ffffff',
-      accentColor: '#facc15',
-      fontFamily: 'urdu',
-      fontSize: 32,
-      strokeColor: '#450a0a',
-      strokeWidth: 3,
-      shadowBlur: 8,
-      tickerScroll: false
-    },
-    bottomBanner: {
-      enabled: true,
-      tag: 'LIVE UPDATE',
-      text: 'مکمل تفصیلات ویڈیو میں سنیں • Subscribe & Share Latest Updates',
-      bgColor: '#111827',
-      textColor: '#facc15',
-      accentColor: '#ef4444',
-      fontFamily: 'urdu',
-      fontSize: 22,
-      strokeColor: '#000000',
-      strokeWidth: 2,
-      shadowBlur: 4,
-      tickerScroll: true
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'BREAKING NEWS',
+        text: 'اہم خبر • بڑا اعلان سامنے آگیا',
+        bgColor: '#b91c1c',
+        textColor: '#ffffff',
+        accentColor: '#facc15',
+        fontFamily: 'urdu',
+        fontSize: 32,
+        strokeColor: '#450a0a',
+        strokeWidth: 3,
+        shadowBlur: 8,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: true,
+        tag: 'LIVE UPDATE',
+        text: 'مکمل تفصیلات ویڈیو میں سنیں • Subscribe & Share Latest Updates',
+        bgColor: '#111827',
+        textColor: '#facc15',
+        accentColor: '#ef4444',
+        fontFamily: 'urdu',
+        fontSize: 22,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 4,
+        tickerScroll: true
+      },
+      leftOverlay: {
+        ...DEFAULT_SIDE_LEFT,
+        enabled: true,
+        text: '● LIVE',
+        bgColor: '#dc2626',
+        textColor: '#ffffff'
+      },
+      rightOverlay: {
+        ...DEFAULT_SIDE_RIGHT,
+        enabled: true,
+        text: 'NEWS 24',
+        bgColor: '#111827',
+        textColor: '#facc15'
+      },
+      logoArea: {
+        enabled: true,
+        text: 'TV',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 52,
+        opacity: 0.95,
+        bgColor: '#b91c1c',
+        textColor: '#ffffff'
+      },
+      watermark: {
+        enabled: true,
+        text: '@NewsDeskLive',
+        x: 0.5,
+        y: 0.84,
+        fontSize: 17,
+        color: '#ffffff',
+        opacity: 0.65
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
     },
     background: {
       mode: 'gradient',
@@ -344,37 +568,69 @@ export const REEL_TEMPLATES: ReelTemplateSpec[] = [
     id: 'political_news',
     label: 'Political News',
     category: 'News',
-    description: 'Studio navy & crimson analytical news frame with sharp commentary strap',
+    description: 'Studio navy & crimson political desk frame with analytical ticker',
     recommendedStyle: 'business',
     recommendedPlatform: 'youtube',
     accent: '#3b82f6',
-    topBanner: {
-      enabled: true,
-      tag: 'POLITICAL DESK',
-      text: 'سیاسی منظرنامے میں بڑی تبدیلی؟',
-      bgColor: '#0f172a',
-      textColor: '#ffffff',
-      accentColor: '#ef4444',
-      fontFamily: 'urdu',
-      fontSize: 30,
-      strokeColor: '#000000',
-      strokeWidth: 2,
-      shadowBlur: 8,
-      tickerScroll: false
-    },
-    bottomBanner: {
-      enabled: true,
-      tag: 'HEADLINES',
-      text: 'اہم بیان اور تجزیہ • Watch Full Speech Analysis',
-      bgColor: '#1e293b',
-      textColor: '#f8fafc',
-      accentColor: '#38bdf8',
-      fontFamily: 'urdu',
-      fontSize: 22,
-      strokeColor: '#000000',
-      strokeWidth: 2,
-      shadowBlur: 4,
-      tickerScroll: true
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'POLITICAL DESK',
+        text: 'سیاسی منظرنامے میں بڑی تبدیلی؟',
+        bgColor: '#0f172a',
+        textColor: '#ffffff',
+        accentColor: '#ef4444',
+        fontFamily: 'urdu',
+        fontSize: 30,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 8,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: true,
+        tag: 'HEADLINES',
+        text: 'اہم بیان اور تجزیہ • Watch Full Speech Analysis',
+        bgColor: '#1e293b',
+        textColor: '#f8fafc',
+        accentColor: '#38bdf8',
+        fontFamily: 'urdu',
+        fontSize: 22,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 4,
+        tickerScroll: true
+      },
+      leftOverlay: {
+        ...DEFAULT_SIDE_LEFT,
+        enabled: true,
+        text: 'REPORT',
+        bgColor: '#1d4ed8',
+        textColor: '#ffffff'
+      },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: true,
+        text: 'DESK',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 52,
+        opacity: 0.9,
+        bgColor: '#1e3a8a',
+        textColor: '#ffffff'
+      },
+      watermark: {
+        enabled: true,
+        text: '@PoliticalBrief',
+        x: 0.5,
+        y: 0.84,
+        fontSize: 16,
+        color: '#93c5fd',
+        opacity: 0.65
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
     },
     background: {
       mode: 'gradient',
@@ -393,38 +649,70 @@ export const REEL_TEMPLATES: ReelTemplateSpec[] = [
   {
     id: 'podcast',
     label: 'Podcast',
-    category: 'Creator',
-    description: 'Studio mic aesthetic with topic title card & quote highlight footer',
+    category: 'Podcast',
+    description: 'Studio mic card frame with topic title & guest quote strip',
     recommendedStyle: 'vlog',
     recommendedPlatform: 'reels',
     accent: '#7b88ff',
-    topBanner: {
-      enabled: true,
-      tag: 'PODCAST CLIP',
-      text: 'THE TRUTH NOBODY TELLS YOU',
-      bgColor: '#1e1b4b',
-      textColor: '#ffffff',
-      accentColor: '#7b88ff',
-      fontFamily: 'english_bold',
-      fontSize: 30,
-      strokeColor: '#09081c',
-      strokeWidth: 3,
-      shadowBlur: 10,
-      tickerScroll: false
-    },
-    bottomBanner: {
-      enabled: true,
-      tag: 'EPISODE HIGHLIGHT',
-      text: 'Listen carefully to the next 20 seconds',
-      bgColor: '#141826',
-      textColor: '#c7d2fe',
-      accentColor: '#2ad4e8',
-      fontFamily: 'english_clean',
-      fontSize: 22,
-      strokeColor: '#000000',
-      strokeWidth: 2,
-      shadowBlur: 4,
-      tickerScroll: false
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'PODCAST CLIP',
+        text: 'THE TRUTH NOBODY TELLS YOU',
+        bgColor: '#1e1b4b',
+        textColor: '#ffffff',
+        accentColor: '#7b88ff',
+        fontFamily: 'english_bold',
+        fontSize: 30,
+        strokeColor: '#09081c',
+        strokeWidth: 3,
+        shadowBlur: 10,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: true,
+        tag: 'EPISODE HIGHLIGHT',
+        text: 'Listen carefully to the next 20 seconds',
+        bgColor: '#141826',
+        textColor: '#c7d2fe',
+        accentColor: '#2ad4e8',
+        fontFamily: 'english_clean',
+        fontSize: 22,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 4,
+        tickerScroll: false
+      },
+      leftOverlay: {
+        ...DEFAULT_SIDE_LEFT,
+        enabled: true,
+        text: '🎙️ EP 42',
+        bgColor: 'rgba(30, 27, 75, 0.9)',
+        textColor: '#c7d2fe'
+      },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: false,
+        text: 'POD',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 50,
+        opacity: 0.9,
+        bgColor: '#312e81',
+        textColor: '#ffffff'
+      },
+      watermark: {
+        enabled: true,
+        text: '@StudioPodcast',
+        x: 0.5,
+        y: 0.84,
+        fontSize: 16,
+        color: '#c7d2fe',
+        opacity: 0.65
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
     },
     background: {
       mode: 'blur_video',
@@ -441,90 +729,66 @@ export const REEL_TEMPLATES: ReelTemplateSpec[] = [
     }
   },
   {
-    id: 'motivational',
-    label: 'Motivational',
-    category: 'Creator',
-    description: 'Golden amber-coral gradient with bold impact typography & push-in zoom',
-    recommendedStyle: 'cinematic',
-    recommendedPlatform: 'reels',
-    accent: '#f5b731',
-    topBanner: {
-      enabled: true,
-      tag: 'DAILY REMINDER',
-      text: 'NEVER GIVE UP ON ALLAH’S PLAN',
-      bgColor: '#271908',
-      textColor: '#fde68a',
-      accentColor: '#f59e0b',
-      fontFamily: 'news_condensed',
-      fontSize: 36,
-      strokeColor: '#000000',
-      strokeWidth: 4,
-      shadowBlur: 12,
-      tickerScroll: false
-    },
-    bottomBanner: {
-      enabled: true,
-      tag: 'MINDSET',
-      text: 'صبر اور یقین کے ساتھ آگے بڑھیں',
-      bgColor: '#18120c',
-      textColor: '#ffffff',
-      accentColor: '#f5b731',
-      fontFamily: 'urdu',
-      fontSize: 23,
-      strokeColor: '#000000',
-      strokeWidth: 2,
-      shadowBlur: 6,
-      tickerScroll: false
-    },
-    background: {
-      mode: 'gradient',
-      solidColor: '#1c1208',
-      gradientStart: '#451a03',
-      gradientEnd: '#0b0d12',
-      gradientAngle: 170,
-      imageUrl: null,
-      videoScale: 0.9,
-      videoOffsetY: 0,
-      videoCornerRadius: 20,
-      videoBorderColor: '#f5b731',
-      videoBorderWidth: 3
-    }
-  },
-  {
     id: 'youtube_shorts',
     label: 'YouTube Shorts',
     category: 'Social',
-    description: 'High-retention 9:16 layout built for Shorts shelf & loop pacing',
+    description: 'High-retention 9:16 layout with viral progress bar & subscribe hook',
     recommendedStyle: 'vlog',
     recommendedPlatform: 'shorts',
     accent: '#ff3b30',
-    topBanner: {
-      enabled: true,
-      tag: 'SHORTS',
-      text: 'WATCH WHAT HAPPENS NEXT',
-      bgColor: '#18181b',
-      textColor: '#ffffff',
-      accentColor: '#ff3b30',
-      fontFamily: 'english_bold',
-      fontSize: 30,
-      strokeColor: '#000000',
-      strokeWidth: 3,
-      shadowBlur: 8,
-      tickerScroll: false
-    },
-    bottomBanner: {
-      enabled: false,
-      tag: 'SUBSCRIBE',
-      text: 'Subscribe for daily updates',
-      bgColor: '#18181b',
-      textColor: '#ffffff',
-      accentColor: '#ff3b30',
-      fontFamily: 'english_clean',
-      fontSize: 22,
-      strokeColor: '#000000',
-      strokeWidth: 2,
-      shadowBlur: 4,
-      tickerScroll: false
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'SHORTS',
+        text: 'WATCH WHAT HAPPENS NEXT',
+        bgColor: '#18181b',
+        textColor: '#ffffff',
+        accentColor: '#ff3b30',
+        fontFamily: 'english_bold',
+        fontSize: 30,
+        strokeColor: '#000000',
+        strokeWidth: 3,
+        shadowBlur: 8,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: false,
+        tag: 'SUBSCRIBE',
+        text: 'Subscribe for daily updates',
+        bgColor: '#18181b',
+        textColor: '#ffffff',
+        accentColor: '#ff3b30',
+        fontFamily: 'english_clean',
+        fontSize: 22,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 4,
+        tickerScroll: false
+      },
+      leftOverlay: { ...DEFAULT_SIDE_LEFT, enabled: false },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: false,
+        text: 'YT',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 48,
+        opacity: 0.9,
+        bgColor: '#dc2626',
+        textColor: '#ffffff'
+      },
+      watermark: {
+        enabled: false,
+        text: '@Channel',
+        x: 0.5,
+        y: 0.88,
+        fontSize: 16,
+        color: '#ffffff',
+        opacity: 0.6
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
     },
     background: {
       mode: 'blur_video',
@@ -541,6 +805,82 @@ export const REEL_TEMPLATES: ReelTemplateSpec[] = [
     }
   },
   {
+    id: 'facebook_reels',
+    label: 'Facebook Reels',
+    category: 'Social',
+    description: 'Blue-accent shareable FB Reels layout for speeches & news stories',
+    recommendedStyle: 'business',
+    recommendedPlatform: 'facebook',
+    accent: '#38bdf8',
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'FEATURED REEL',
+        text: 'یہ ویڈیو ہر کسی کے ساتھ شیئر کریں',
+        bgColor: '#0c2444',
+        textColor: '#ffffff',
+        accentColor: '#38bdf8',
+        fontFamily: 'urdu',
+        fontSize: 30,
+        strokeColor: '#040f1e',
+        strokeWidth: 3,
+        shadowBlur: 8,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: true,
+        tag: 'FOLLOW PAGE',
+        text: 'Like & Share For More Videos',
+        bgColor: '#0f172a',
+        textColor: '#e0f2fe',
+        accentColor: '#38bdf8',
+        fontFamily: 'english_clean',
+        fontSize: 22,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 4,
+        tickerScroll: false
+      },
+      leftOverlay: { ...DEFAULT_SIDE_LEFT, enabled: false },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: false,
+        text: 'FB',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 48,
+        opacity: 0.9,
+        bgColor: '#0284c7',
+        textColor: '#ffffff'
+      },
+      watermark: {
+        enabled: true,
+        text: '@FacebookPage',
+        x: 0.5,
+        y: 0.84,
+        fontSize: 16,
+        color: '#bae6fd',
+        opacity: 0.65
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
+    },
+    background: {
+      mode: 'gradient',
+      solidColor: '#0b1628',
+      gradientStart: '#0c2444',
+      gradientEnd: '#090b10',
+      gradientAngle: 170,
+      imageUrl: null,
+      videoScale: 0.91,
+      videoOffsetY: 0,
+      videoCornerRadius: 18,
+      videoBorderColor: '#38bdf8',
+      videoBorderWidth: 3
+    }
+  },
+  {
     id: 'instagram_reels',
     label: 'Instagram Reels',
     category: 'Social',
@@ -548,33 +888,59 @@ export const REEL_TEMPLATES: ReelTemplateSpec[] = [
     recommendedStyle: 'funny',
     recommendedPlatform: 'reels',
     accent: '#ff5e3a',
-    topBanner: {
-      enabled: true,
-      tag: 'TRENDING REEL',
-      text: 'WAIT FOR THE FINAL MOMENT 🔥',
-      bgColor: '#1f1224',
-      textColor: '#ffffff',
-      accentColor: '#ff5e3a',
-      fontFamily: 'english_bold',
-      fontSize: 30,
-      strokeColor: '#000000',
-      strokeWidth: 3,
-      shadowBlur: 10,
-      tickerScroll: false
-    },
-    bottomBanner: {
-      enabled: false,
-      tag: 'REELS',
-      text: 'Save & Share this Reel',
-      bgColor: '#131722',
-      textColor: '#ffffff',
-      accentColor: '#ff5e3a',
-      fontFamily: 'english_clean',
-      fontSize: 22,
-      strokeColor: '#000000',
-      strokeWidth: 2,
-      shadowBlur: 4,
-      tickerScroll: false
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'TRENDING REEL',
+        text: 'WAIT FOR THE FINAL MOMENT 🔥',
+        bgColor: '#1f1224',
+        textColor: '#ffffff',
+        accentColor: '#ff5e3a',
+        fontFamily: 'english_bold',
+        fontSize: 30,
+        strokeColor: '#000000',
+        strokeWidth: 3,
+        shadowBlur: 10,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: false,
+        tag: 'REELS',
+        text: 'Save & Share this Reel',
+        bgColor: '#131722',
+        textColor: '#ffffff',
+        accentColor: '#ff5e3a',
+        fontFamily: 'english_clean',
+        fontSize: 22,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 4,
+        tickerScroll: false
+      },
+      leftOverlay: { ...DEFAULT_SIDE_LEFT, enabled: false },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: false,
+        text: 'IG',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 48,
+        opacity: 0.9,
+        bgColor: '#db2777',
+        textColor: '#ffffff'
+      },
+      watermark: {
+        enabled: false,
+        text: '@InstagramHandle',
+        x: 0.5,
+        y: 0.87,
+        fontSize: 16,
+        color: '#ffffff',
+        opacity: 0.6
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
     },
     background: {
       mode: 'blur_video',
@@ -587,6 +953,82 @@ export const REEL_TEMPLATES: ReelTemplateSpec[] = [
       videoOffsetY: 0,
       videoCornerRadius: 18,
       videoBorderColor: '#ff5e3a',
+      videoBorderWidth: 2
+    }
+  },
+  {
+    id: 'tiktok_reels',
+    label: 'TikTok Reels',
+    category: 'Social',
+    description: 'High-contrast cyan & neon pink TikTok viral hook & fast zoom cuts',
+    recommendedStyle: 'gaming',
+    recommendedPlatform: 'tiktok',
+    accent: '#2ad4e8',
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'FOR YOU #FYP',
+        text: '99% PEOPLE MISS THIS PART ⚡',
+        bgColor: '#0f172a',
+        textColor: '#ffffff',
+        accentColor: '#2ad4e8',
+        fontFamily: 'news_condensed',
+        fontSize: 36,
+        strokeColor: '#000000',
+        strokeWidth: 4,
+        shadowBlur: 12,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: false,
+        tag: 'TIKTOK',
+        text: 'Follow for part 2',
+        bgColor: '#0b0d12',
+        textColor: '#2ad4e8',
+        accentColor: '#ff4d6a',
+        fontFamily: 'english_bold',
+        fontSize: 22,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 6,
+        tickerScroll: false
+      },
+      leftOverlay: { ...DEFAULT_SIDE_LEFT, enabled: false },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: false,
+        text: 'TT',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 48,
+        opacity: 0.9,
+        bgColor: '#000000',
+        textColor: '#2ad4e8'
+      },
+      watermark: {
+        enabled: false,
+        text: '@TikTokCreator',
+        x: 0.5,
+        y: 0.87,
+        fontSize: 16,
+        color: '#2ad4e8',
+        opacity: 0.7
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
+    },
+    background: {
+      mode: 'blur_video',
+      solidColor: '#090b10',
+      gradientStart: '#111827',
+      gradientEnd: '#090b10',
+      gradientAngle: 180,
+      imageUrl: null,
+      videoScale: 0.96,
+      videoOffsetY: 0,
+      videoCornerRadius: 16,
+      videoBorderColor: '#2ad4e8',
       videoBorderWidth: 2
     }
   }
@@ -628,11 +1070,12 @@ export interface VideoClip {
   filter: ColorFilter;
   transitionIn: TransitionType;
   transitionDuration: number;
-  focusX: number; // 0..1 auto-tracked speaker horizontal center
-  focusY: number; // 0..1 auto-tracked speaker vertical center
+  focusX: number;
+  focusY: number;
   brightnessBoost: number;
   contrastBoost: number;
   saturationBoost: number;
+  chromaKey: ChromaKeySettings;
   aiNote?: string;
 }
 
@@ -672,7 +1115,7 @@ export interface CaptionSegment {
   startSec: number;
   endSec: number;
   text: string;
-  highlightWord?: string;
+  urduText?: string;
 }
 
 export type SfxType = 'whoosh' | 'pop' | 'boing' | 'impact' | 'chime' | 'laser';
@@ -729,13 +1172,14 @@ export interface ReelVersion {
   subtitle: string;
   clips: VideoClip[];
   overlays: TextOverlay[];
+  imageOverlays: ImageOverlay[];
+  motionGraphics: MotionGraphicItem[];
   stickers: StickerOverlay[];
   captions: CaptionSegment[];
   sfxEvents: SfxEvent[];
   music: MusicTrack | null;
   enhancements: AiEnhancementSettings;
-  topBanner: HeadlineBannerConfig;
-  bottomBanner: HeadlineBannerConfig;
+  frame: FrameSystemConfig;
   estimatedDurationSec: number;
 }
 
@@ -765,9 +1209,11 @@ export interface CopyrightCheckReport {
 }
 
 export interface AiAutoEditSummary {
+  detectedTopic: string;
   title: string;
   clickbaitTitles: string[];
   urduHeadline: string;
+  thumbnailText: string;
   description: string;
   hook: string;
   hashtags: string[];
@@ -775,6 +1221,7 @@ export interface AiAutoEditSummary {
   silencesRemovedCount: number;
   silencesRemovedSec: number;
   scenesDetected: SceneSegment[];
+  suggestedVisuals: TopicVisualSuggestion[];
   thumbnailDataUrl: string | null;
   analyzedWithGemini: boolean;
 }

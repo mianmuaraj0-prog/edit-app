@@ -4,14 +4,18 @@ import {
   CaptionSegment,
   ColorFilter,
   FONT_FAMILIES,
+  FrameSystemConfig,
   HeadlineBannerConfig,
   ImageOverlay,
+  MotionGraphicItem,
   ParticleEffectType,
+  SideOverlaySlotConfig,
   StickerOverlay,
   TextOverlay,
   VideoClip,
-  WatermarkConfig
+  VideoOverlayClip
 } from '../types/editor';
+import { drawChromaKeyedVideo } from './chromaKey';
 
 export function hasRtlChars(text: string): boolean {
   return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text);
@@ -80,11 +84,15 @@ export function drawTemplateBackground(
     return;
   }
 
-  // Gradient mode (default fallback)
   const rad = ((bg.gradientAngle || 170) * Math.PI) / 180;
   const x2 = canvasW * 0.5 + Math.cos(rad) * canvasW * 0.6;
   const y2 = canvasH * 0.5 + Math.sin(rad) * canvasH * 0.6;
-  const grad = ctx.createLinearGradient(canvasW * 0.5 - (x2 - canvasW * 0.5), canvasH * 0.5 - (y2 - canvasH * 0.5), x2, y2);
+  const grad = ctx.createLinearGradient(
+    canvasW * 0.5 - (x2 - canvasW * 0.5),
+    canvasH * 0.5 - (y2 - canvasH * 0.5),
+    x2,
+    y2
+  );
   grad.addColorStop(0, bg.gradientStart || '#062c22');
   grad.addColorStop(1, bg.gradientEnd || '#0b0d12');
   ctx.fillStyle = grad;
@@ -122,7 +130,6 @@ export function drawEnhancedFrame(
   const transP =
     clip.transitionIn === 'none' || transDur <= 0 ? 1 : Math.min(1, localElapsedSec / transDur);
 
-  // Zoom effect calculation
   let zoomScale = 1;
   const clipProgress = Math.min(1, localElapsedSec / Math.max(0.2, clipEffectiveDurSec));
   if (enhancements.zoomEffect === 'pushIn') {
@@ -134,7 +141,6 @@ export function drawEnhancedFrame(
     zoomScale = 1 + punchPhase * 0.16;
   }
 
-  // Transition transform
   let alpha = 1;
   let slideOffsetX = 0;
   if (clip.transitionIn === 'crossfade') {
@@ -146,7 +152,6 @@ export function drawEnhancedFrame(
     alpha = Math.min(1, transP * 1.4);
   }
 
-  // Shake effect
   let shakeX = 0;
   let shakeY = 0;
   if (enhancements.shakeEffect && localElapsedSec < 0.45) {
@@ -162,7 +167,6 @@ export function drawEnhancedFrame(
   const drawW = vw * baseScale;
   const drawH = vh * baseScale;
 
-  // Speaker/subject focus tracking inside template viewport
   const fx = enhancements.autoFaceFocus ? clip.focusX : 0.5;
   const fy = enhancements.autoFaceFocus ? clip.focusY : 0.5;
   let dx = boxX + boxW / 2 - fx * drawW + slideOffsetX + shakeX;
@@ -186,17 +190,20 @@ export function drawEnhancedFrame(
 
   ctx.globalAlpha = alpha;
   ctx.filter = buildFilterString(clip, enhancements.autoColorGrade);
-  ctx.drawImage(video, dx, dy, drawW, drawH);
 
-  // Subtle motion blur ghost during fast entry / transitions
-  if (enhancements.motionBlur && (transP < 0.9 || enhancements.shakeEffect)) {
+  if (clip.chromaKey?.enabled) {
+    drawChromaKeyedVideo(ctx, video, dx, dy, drawW, drawH, clip.chromaKey);
+  } else {
+    ctx.drawImage(video, dx, dy, drawW, drawH);
+  }
+
+  if (enhancements.motionBlur && (transP < 0.9 || enhancements.shakeEffect) && !clip.chromaKey?.enabled) {
     ctx.globalAlpha = 0.22 * alpha;
     ctx.drawImage(video, dx - 12, dy, drawW, drawH);
     ctx.drawImage(video, dx + 12, dy, drawW, drawH);
   }
   ctx.restore();
 
-  // Optional template border frame around video viewport
   if (background && vScale < 0.99 && background.videoBorderWidth > 0) {
     ctx.save();
     ctx.strokeStyle = background.videoBorderColor || '#d4af37';
@@ -207,7 +214,6 @@ export function drawEnhancedFrame(
     ctx.restore();
   }
 
-  // Fade black transition
   if (clip.transitionIn === 'fadeBlack' && transP < 1) {
     ctx.save();
     ctx.fillStyle = `rgba(0,0,0,${1 - transP})`;
@@ -215,7 +221,6 @@ export function drawEnhancedFrame(
     ctx.restore();
   }
 
-  // Flash effect at clip entry
   if ((enhancements.flashEffect || clip.transitionIn === 'flashCut') && localElapsedSec < 0.22) {
     const flashAlpha = (1 - localElapsedSec / 0.22) * 0.65;
     ctx.save();
@@ -224,9 +229,42 @@ export function drawEnhancedFrame(
     ctx.restore();
   }
 
-  // Particle effects
   if (enhancements.particles !== 'none') {
     drawParticles(ctx, canvasW, canvasH, globalTimeSec, enhancements.particles);
+  }
+}
+
+export function drawVideoOverlays(
+  ctx: CanvasRenderingContext2D,
+  canvasW: number,
+  canvasH: number,
+  globalTimeSec: number,
+  videoOverlays: VideoOverlayClip[],
+  videoElMap: Map<string, HTMLVideoElement>
+) {
+  const scaleFactor = canvasW / 720;
+  for (const ov of videoOverlays) {
+    if (globalTimeSec < ov.startSec || globalTimeSec > ov.endSec) continue;
+    const vid = videoElMap.get(ov.id);
+    if (!vid || vid.readyState < 2 || vid.videoWidth === 0) continue;
+
+    const targetW = ov.scale * canvasW;
+    const aspect = vid.videoHeight / vid.videoWidth;
+    const targetH = targetW * aspect;
+    const dx = ov.x * canvasW - targetW / 2;
+    const dy = ov.y * canvasH - targetH / 2;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.05, Math.min(1, ov.opacity));
+    if (ov.chromaKey.enabled) {
+      drawChromaKeyedVideo(ctx, vid, dx, dy, targetW, targetH, ov.chromaKey);
+    } else {
+      ctx.beginPath();
+      ctx.roundRect(dx, dy, targetW, targetH, 16 * scaleFactor);
+      ctx.clip();
+      ctx.drawImage(vid, dx, dy, targetW, targetH);
+    }
+    ctx.restore();
   }
 }
 
@@ -280,23 +318,154 @@ function drawParticles(
   ctx.restore();
 }
 
-export function drawHeadlineBanners(
+export function drawFrameSystem(
   ctx: CanvasRenderingContext2D,
   canvasW: number,
   canvasH: number,
   globalTimeSec: number,
-  topBanner: HeadlineBannerConfig,
-  bottomBanner: HeadlineBannerConfig
+  frame: FrameSystemConfig,
+  imageMap: Map<string, HTMLImageElement>
 ) {
   const scaleFactor = canvasW / 720;
 
-  if (topBanner.enabled && (topBanner.text.trim() || topBanner.tag.trim())) {
-    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, topBanner, 'top');
+  // 1. Custom Full-Screen Transparent Frame Design PNG (if uploaded)
+  if (frame.customFrameUrl) {
+    const frameImg = imageMap.get(frame.customFrameUrl);
+    if (frameImg && frameImg.complete && frameImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.1, Math.min(1, frame.customFrameOpacity));
+      ctx.drawImage(frameImg, 0, 0, canvasW, canvasH);
+      ctx.restore();
+    }
   }
 
-  if (bottomBanner.enabled && (bottomBanner.text.trim() || bottomBanner.tag.trim())) {
-    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, bottomBanner, 'bottom');
+  // 2. Top Banner Frame
+  if (frame.topBanner.enabled && (frame.topBanner.text.trim() || frame.topBanner.tag.trim())) {
+    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.topBanner, 'top');
   }
+
+  // 3. Bottom Banner Frame
+  if (frame.bottomBanner.enabled && (frame.bottomBanner.text.trim() || frame.bottomBanner.tag.trim())) {
+    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.bottomBanner, 'bottom');
+  }
+
+  // 4. Left Overlay Area
+  if (frame.leftOverlay.enabled) {
+    drawSideOverlaySlot(ctx, canvasW, canvasH, scaleFactor, frame.leftOverlay, 'left', imageMap);
+  }
+
+  // 5. Right Overlay Area
+  if (frame.rightOverlay.enabled) {
+    drawSideOverlaySlot(ctx, canvasW, canvasH, scaleFactor, frame.rightOverlay, 'right', imageMap);
+  }
+
+  // 6. Logo Area
+  if (frame.logoArea.enabled) {
+    const lx = frame.logoArea.x * canvasW;
+    const ly = frame.logoArea.y * canvasH;
+    const lSize = frame.logoArea.size * scaleFactor;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.1, Math.min(1, frame.logoArea.opacity));
+    const logoImg = frame.logoArea.imageUrl ? imageMap.get(frame.logoArea.imageUrl) : null;
+
+    if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
+      const aspect = logoImg.naturalHeight / logoImg.naturalWidth;
+      const lw = lSize * 1.4;
+      const lh = lw * aspect;
+      ctx.drawImage(logoImg, lx - lw / 2, ly - lh / 2, lw, lh);
+    } else if (frame.logoArea.text.trim()) {
+      ctx.fillStyle = frame.logoArea.bgColor || '#0c3b2e';
+      ctx.beginPath();
+      ctx.roundRect(lx - lSize * 0.7, ly - lSize * 0.38, lSize * 1.4, lSize * 0.76, 14 * scaleFactor);
+      ctx.fill();
+      ctx.fillStyle = frame.logoArea.textColor || '#ffffff';
+      ctx.font = `700 ${Math.round(lSize * 0.32)}px "Space Grotesk", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(frame.logoArea.text.slice(0, 10), lx, ly);
+    }
+    ctx.restore();
+  }
+
+  // 7. Watermark Area
+  if (frame.watermark.enabled && frame.watermark.text.trim()) {
+    const px = Math.round(frame.watermark.fontSize * scaleFactor);
+    const rtl = hasRtlChars(frame.watermark.text);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.1, Math.min(1, frame.watermark.opacity));
+    ctx.font = `700 ${px}px ${rtl ? FONT_FAMILIES.arabic.css : FONT_FAMILIES.english_bold.css}`;
+    ctx.direction = rtl ? 'rtl' : 'ltr';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.8)';
+    ctx.shadowBlur = 6 * scaleFactor;
+    ctx.fillStyle = frame.watermark.color || '#ffffff';
+    ctx.fillText(frame.watermark.text, frame.watermark.x * canvasW, frame.watermark.y * canvasH);
+    ctx.restore();
+  }
+}
+
+function drawSideOverlaySlot(
+  ctx: CanvasRenderingContext2D,
+  canvasW: number,
+  canvasH: number,
+  scaleFactor: number,
+  slot: SideOverlaySlotConfig,
+  side: 'left' | 'right',
+  imageMap: Map<string, HTMLImageElement>
+) {
+  const cy = slot.y * canvasH;
+  const edgePad = 18 * scaleFactor;
+  const img = slot.imageUrl ? imageMap.get(slot.imageUrl) : null;
+
+  ctx.save();
+  if (img && img.complete && img.naturalWidth > 0) {
+    const w = 84 * scaleFactor;
+    const h = w * (img.naturalHeight / img.naturalWidth);
+    const dx = side === 'left' ? edgePad : canvasW - edgePad - w;
+    ctx.drawImage(img, dx, cy - h / 2, w, h);
+    ctx.restore();
+    return;
+  }
+
+  if (!slot.text.trim()) {
+    ctx.restore();
+    return;
+  }
+
+  const fontSpec = FONT_FAMILIES[slot.fontFamily] || FONT_FAMILIES.english_bold;
+  const isRtl = hasRtlChars(slot.text) || Boolean(fontSpec.rtlDefault);
+  const px = Math.round(slot.fontSize * scaleFactor);
+  ctx.font = `700 ${px}px ${fontSpec.css}`;
+  ctx.direction = isRtl ? 'rtl' : 'ltr';
+
+  const metrics = ctx.measureText(slot.text);
+  const boxW = Math.min(canvasW * 0.4, metrics.width + 26 * scaleFactor);
+  const boxH = px * (isRtl ? 1.6 : 1.3) + 14 * scaleFactor;
+  const boxX = side === 'left' ? edgePad : canvasW - edgePad - boxW;
+  const boxY = cy - boxH / 2;
+
+  if (slot.shadowBlur > 0) {
+    ctx.shadowColor = 'rgba(0,0,0,0.75)';
+    ctx.shadowBlur = slot.shadowBlur * scaleFactor;
+  }
+
+  ctx.fillStyle = slot.bgColor || 'rgba(0,0,0,0.75)';
+  ctx.beginPath();
+  ctx.roundRect(boxX, boxY, boxW, boxH, 10 * scaleFactor);
+  ctx.fill();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (slot.strokeWidth > 0) {
+    ctx.lineWidth = slot.strokeWidth * scaleFactor;
+    ctx.strokeStyle = slot.strokeColor || '#000000';
+    ctx.strokeText(slot.text, boxX + boxW / 2, cy);
+  }
+  ctx.fillStyle = slot.textColor || '#ffffff';
+  ctx.fillText(slot.text, boxX + boxW / 2, cy);
+  ctx.restore();
 }
 
 function drawSingleBanner(
@@ -328,19 +497,16 @@ function drawSingleBanner(
   const boxH = Math.max(76 * scaleFactor, lines.length * lineH + tagPad + 20 * scaleFactor);
   const boxY = isTop ? 22 * scaleFactor : canvasH - boxH - 22 * scaleFactor;
 
-  // Banner card background
   ctx.fillStyle = banner.bgColor || '#131722';
   ctx.beginPath();
   ctx.roundRect(marginX, boxY, boxW, boxH, 16 * scaleFactor);
   ctx.fill();
 
-  // Accent bar on edge
   ctx.fillStyle = banner.accentColor || '#ff5e3a';
   ctx.beginPath();
   ctx.roundRect(marginX, isTop ? boxY : boxY + boxH - 5 * scaleFactor, boxW, 5 * scaleFactor, 4 * scaleFactor);
   ctx.fill();
 
-  // Tag pill
   let textCenterY = boxY + boxH / 2;
   if (banner.tag.trim()) {
     const tagRtl = hasRtlChars(banner.tag);
@@ -366,7 +532,6 @@ function drawSingleBanner(
     textCenterY = boxY + 42 * scaleFactor + (boxH - 46 * scaleFactor) / 2;
   }
 
-  // Headline text (static wrapped or scrolling ticker)
   ctx.font = `700 ${fontPx}px ${fontSpec.css}`;
   ctx.direction = isRtl ? 'rtl' : 'ltr';
   ctx.textBaseline = 'middle';
@@ -383,7 +548,7 @@ function drawSingleBanner(
     ctx.clip();
     const textW = ctx.measureText(banner.text).width;
     const travel = boxW + textW + 60 * scaleFactor;
-    const offset = ((globalTimeSec * 95 * scaleFactor) % travel);
+    const offset = (globalTimeSec * 95 * scaleFactor) % travel;
     const drawX = isRtl
       ? marginX - textW * 0.5 + offset
       : marginX + boxW + textW * 0.5 - offset;
@@ -413,17 +578,94 @@ function drawSingleBanner(
   ctx.restore();
 }
 
-export function drawImageOverlaysAndWatermark(
+export function drawMotionGraphics(
+  ctx: CanvasRenderingContext2D,
+  canvasW: number,
+  canvasH: number,
+  globalTimeSec: number,
+  items: MotionGraphicItem[]
+) {
+  const scaleFactor = canvasW / 720;
+
+  for (const mg of items) {
+    if (globalTimeSec < mg.startSec || globalTimeSec > mg.endSec) continue;
+    const cx = mg.x * canvasW;
+    const cy = mg.y * canvasH;
+
+    ctx.save();
+    if (mg.type === 'live_pulse') {
+      const pulse = 0.55 + 0.45 * Math.sin(globalTimeSec * 6);
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.92)';
+      ctx.beginPath();
+      ctx.roundRect(cx - 56 * scaleFactor, cy - 18 * scaleFactor, 112 * scaleFactor, 36 * scaleFactor, 999);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,255,255,${pulse})`;
+      ctx.beginPath();
+      ctx.arc(cx - 34 * scaleFactor, cy, 6 * scaleFactor, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${Math.round(16 * scaleFactor)}px "Space Grotesk", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LIVE NOW', cx + 10 * scaleFactor, cy);
+    } else if (mg.type === 'audio_spectrum') {
+      const bars = 12;
+      const barW = 7 * scaleFactor;
+      const gap = 5 * scaleFactor;
+      const startX = cx - ((bars * (barW + gap)) / 2);
+      ctx.fillStyle = mg.accentColor || '#2ad4e8';
+      for (let i = 0; i < bars; i++) {
+        const h = (12 + Math.abs(Math.sin(globalTimeSec * 9 + i * 0.9)) * 34) * scaleFactor;
+        ctx.beginPath();
+        ctx.roundRect(startX + i * (barW + gap), cy - h / 2, barW, h, 4 * scaleFactor);
+        ctx.fill();
+      }
+    } else if (mg.type === 'islamic_glow') {
+      const glow = 0.4 + 0.4 * Math.sin(globalTimeSec * 3);
+      ctx.fillStyle = `rgba(212, 175, 55, ${glow * 0.3})`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 42 * scaleFactor, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = `${Math.round(38 * scaleFactor)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🌙', cx, cy);
+    } else if (mg.type === 'subscribe_cta') {
+      const bob = Math.sin(globalTimeSec * 6) * 4 * scaleFactor;
+      ctx.fillStyle = mg.accentColor || '#ff3b30';
+      ctx.beginPath();
+      ctx.roundRect(cx - 95 * scaleFactor, cy - 22 * scaleFactor + bob, 190 * scaleFactor, 44 * scaleFactor, 999);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${Math.round(17 * scaleFactor)}px "Space Grotesk", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🔔 SUBSCRIBE & SHARE', cx, cy + bob);
+    } else if (mg.type === 'breaking_alert') {
+      const flash = Math.sin(globalTimeSec * 10) > 0 ? '#ef4444' : '#facc15';
+      ctx.fillStyle = flash;
+      ctx.beginPath();
+      ctx.roundRect(cx - 110 * scaleFactor, cy - 18 * scaleFactor, 220 * scaleFactor, 36 * scaleFactor, 8 * scaleFactor);
+      ctx.fill();
+      ctx.fillStyle = '#090b10';
+      ctx.font = `700 ${Math.round(16 * scaleFactor)}px "Space Grotesk", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('⚡ BREAKING ALERT', cx, cy);
+    }
+    ctx.restore();
+  }
+}
+
+export function drawImageOverlays(
   ctx: CanvasRenderingContext2D,
   canvasW: number,
   canvasH: number,
   globalTimeSec: number,
   imageOverlays: ImageOverlay[],
-  imageMap: Map<string, HTMLImageElement>,
-  watermark: WatermarkConfig
+  imageMap: Map<string, HTMLImageElement>
 ) {
   const scaleFactor = canvasW / 720;
-
   for (const imgOv of imageOverlays) {
     if (globalTimeSec < imgOv.startSec || globalTimeSec > imgOv.endSec) continue;
     const imgEl = imageMap.get(imgOv.url);
@@ -437,23 +679,10 @@ export function drawImageOverlaysAndWatermark(
 
     ctx.save();
     ctx.globalAlpha = Math.max(0.05, Math.min(1, imgOv.opacity));
+    ctx.beginPath();
+    ctx.roundRect(dx, dy, targetW, targetH, 14 * scaleFactor);
+    ctx.clip();
     ctx.drawImage(imgEl, dx, dy, targetW, targetH);
-    ctx.restore();
-  }
-
-  if (watermark.enabled && watermark.text.trim()) {
-    const px = Math.round(watermark.fontSize * scaleFactor);
-    const rtl = hasRtlChars(watermark.text);
-    ctx.save();
-    ctx.globalAlpha = Math.max(0.1, Math.min(1, watermark.opacity));
-    ctx.font = `700 ${px}px ${rtl ? FONT_FAMILIES.arabic.css : FONT_FAMILIES.english_bold.css}`;
-    ctx.direction = rtl ? 'rtl' : 'ltr';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,0.75)';
-    ctx.shadowBlur = 6 * scaleFactor;
-    ctx.fillStyle = watermark.color || '#ffffff';
-    ctx.fillText(watermark.text, watermark.x * canvasW, watermark.y * canvasH);
     ctx.restore();
   }
 }
@@ -474,7 +703,6 @@ export function drawOverlaysCaptionsAndBar(
 ) {
   const scaleFactor = canvasW / 720;
 
-  // Viral top progress bar
   if (showViralBar && totalDurationSec > 0) {
     const pct = Math.min(1, Math.max(0, globalTimeSec / totalDurationSec));
     ctx.save();
@@ -485,7 +713,6 @@ export function drawOverlaysCaptionsAndBar(
     ctx.restore();
   }
 
-  // Animated Draggable Text Overlays
   for (const ov of overlays) {
     if (globalTimeSec < ov.startSec || globalTimeSec > ov.endSec) continue;
     const elapsed = globalTimeSec - ov.startSec;
@@ -552,7 +779,6 @@ export function drawOverlaysCaptionsAndBar(
     ctx.fillStyle = ov.color;
     ctx.fillText(displayTxt, cx, cy);
 
-    // Selection guide handle in preview when user selects/drags an overlay
     if (selectedOverlayId && selectedOverlayId === ov.id) {
       ctx.shadowBlur = 0;
       ctx.strokeStyle = '#2ad4e8';
@@ -563,7 +789,6 @@ export function drawOverlaysCaptionsAndBar(
     ctx.restore();
   }
 
-  // Stickers
   for (const st of stickers) {
     if (globalTimeSec < st.startSec || globalTimeSec > st.endSec) continue;
     const bounce = st.bounce ? 1 + Math.sin(globalTimeSec * 8) * 0.08 : 1;
@@ -576,14 +801,14 @@ export function drawOverlaysCaptionsAndBar(
     ctx.restore();
   }
 
-  // Synced AI Captions (lifts cleanly above bottom headline banner if active)
   if (burnCaptions) {
     const activeCaption = captions.find(
       (c) => globalTimeSec >= c.startSec && globalTimeSec <= c.endSec
     );
     if (activeCaption) {
-      const isRtl = hasRtlChars(activeCaption.text);
-      const fontPx = Math.round((isRtl ? 27 : 26) * scaleFactor);
+      const displayLine = activeCaption.urduText || activeCaption.text;
+      const isRtl = hasRtlChars(displayLine);
+      const fontPx = Math.round((isRtl ? 26 : 25) * scaleFactor);
       ctx.save();
       ctx.font = `700 ${fontPx}px ${isRtl ? FONT_FAMILIES.urdu.css : FONT_FAMILIES.english_clean.css}`;
       ctx.direction = isRtl ? 'rtl' : 'ltr';
@@ -591,15 +816,15 @@ export function drawOverlaysCaptionsAndBar(
       ctx.textBaseline = 'middle';
 
       const maxWidth = canvasW * 0.84;
-      const lines = wrapText(ctx, activeCaption.text, maxWidth, 3);
+      const lines = wrapText(ctx, displayLine, maxWidth, 2);
       const lineHeight = fontPx * (isRtl ? 1.58 : 1.28);
-      const totalH = lines.length * lineHeight + 18 * scaleFactor;
+      const totalH = lines.length * lineHeight + 16 * scaleFactor;
       const centerY = bottomBannerEnabled ? canvasH * 0.72 : canvasH * 0.83;
 
       const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
       const boxW = Math.min(canvasW * 0.9, widest + 34 * scaleFactor);
 
-      ctx.fillStyle = 'rgba(10, 12, 18, 0.84)';
+      ctx.fillStyle = 'rgba(10, 12, 18, 0.85)';
       ctx.beginPath();
       ctx.roundRect(canvasW / 2 - boxW / 2, centerY - totalH / 2, boxW, totalH, 14 * scaleFactor);
       ctx.fill();

@@ -267,7 +267,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Speed:</span>
-              {[0.75, 1, 1.15, 1.35, 1.5].map((spd) => (
+              {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
                 <button
                   key={spd}
                   type="button"
@@ -287,6 +287,110 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               {selectedClip.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
               {selectedClip.muted ? 'Muted' : 'Audio On'}
             </button>
+          </div>
+
+          {/* Green Screen / Chroma Key */}
+          <div style={{ background: 'var(--surface-2)', borderRadius: 12, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--safe)' }}>
+                Green Screen / Chroma Key
+              </span>
+              <button
+                type="button"
+                className={`chip ${selectedClip.chromaKey?.enabled ? 'active' : ''}`}
+                onClick={() =>
+                  onUpdateClip(selectedClip.id, {
+                    chromaKey: {
+                      ...(selectedClip.chromaKey || {
+                        keyColor: 'green',
+                        customHex: '#00b140',
+                        similarity: 0.34,
+                        smoothness: 0.08
+                      }),
+                      enabled: !selectedClip.chromaKey?.enabled
+                    }
+                  })
+                }
+              >
+                {selectedClip.chromaKey?.enabled ? 'Chroma Key On' : 'Off'}
+              </button>
+            </div>
+
+            {selectedClip.chromaKey?.enabled && (
+              <>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {(['green', 'blue', 'custom'] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`chip indigo ${selectedClip.chromaKey.keyColor === k ? 'active' : ''}`}
+                      onClick={() =>
+                        onUpdateClip(selectedClip.id, {
+                          chromaKey: { ...selectedClip.chromaKey, keyColor: k }
+                        })
+                      }
+                    >
+                      {k === 'green' ? 'Green Screen' : k === 'blue' ? 'Blue Screen' : 'Custom Hex'}
+                    </button>
+                  ))}
+                  {selectedClip.chromaKey.keyColor === 'custom' && (
+                    <input
+                      type="color"
+                      value={selectedClip.chromaKey.customHex}
+                      onChange={(e) =>
+                        onUpdateClip(selectedClip.id, {
+                          chromaKey: { ...selectedClip.chromaKey, customHex: e.target.value }
+                        })
+                      }
+                      style={{ width: 34, height: 28, border: 'none', background: 'none' }}
+                    />
+                  )}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Key Tolerance ({Math.round(selectedClip.chromaKey.similarity * 100)}%)
+                    </div>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={0.65}
+                      step={0.02}
+                      value={selectedClip.chromaKey.similarity}
+                      onChange={(e) =>
+                        onUpdateClip(selectedClip.id, {
+                          chromaKey: {
+                            ...selectedClip.chromaKey,
+                            similarity: parseFloat(e.target.value)
+                          }
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Edge Feather ({Math.round(selectedClip.chromaKey.smoothness * 100)}%)
+                    </div>
+                    <input
+                      type="range"
+                      min={0.02}
+                      max={0.25}
+                      step={0.01}
+                      value={selectedClip.chromaKey.smoothness}
+                      onChange={(e) =>
+                        onUpdateClip(selectedClip.id, {
+                          chromaKey: {
+                            ...selectedClip.chromaKey,
+                            smoothness: parseFloat(e.target.value)
+                          }
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Transition In */}

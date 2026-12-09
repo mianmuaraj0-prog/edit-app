@@ -6,6 +6,7 @@ import {
   Download,
   Film,
   Flame,
+  ImagePlus,
   Languages,
   Layers,
   ShieldCheck,
@@ -18,6 +19,7 @@ import {
   AiEnhancementSettings,
   CopyrightCheckReport,
   EditorStyleMode,
+  ExportQuality,
   HeadlineLanguage,
   HighlightSegment,
   ParticleEffectType,
@@ -27,6 +29,7 @@ import {
   ReelVersion,
   STYLE_MODES,
   TargetPlatform,
+  TopicVisualSuggestion,
   ZoomEffectType
 } from '../types/editor';
 import { formatTime } from '../utils/formatters';
@@ -34,11 +37,13 @@ import { formatTime } from '../utils/formatters';
 interface AiStudioPanelProps {
   clipCount: number;
   platform: TargetPlatform;
+  quality: ExportQuality;
   selectedTemplateId: ReelTemplateId;
   headlineLanguage: HeadlineLanguage;
-  highQuality: boolean;
   cropToFill: boolean;
   styleMode: EditorStyleMode;
+  topicHint: string;
+  autoPlaceVisuals: boolean;
   enhancements: AiEnhancementSettings;
   reelVersions: ReelVersion[];
   activeVersionId: string | null;
@@ -49,14 +54,17 @@ interface AiStudioPanelProps {
   highlights: HighlightSegment[];
   copyrightReport: CopyrightCheckReport | null;
   onSelectPlatform: (p: TargetPlatform) => void;
+  onSelectQuality: (q: ExportQuality) => void;
   onSelectTemplate: (id: ReelTemplateId) => void;
   onSelectLanguage: (lang: HeadlineLanguage) => void;
-  onToggleQuality: () => void;
   onToggleCropToFill: () => void;
   onSelectStyleMode: (s: EditorStyleMode) => void;
+  onChangeTopicHint: (val: string) => void;
+  onToggleAutoPlaceVisuals: () => void;
   onUpdateEnhancements: (patch: Partial<AiEnhancementSettings>) => void;
   onRunMasterAutoEdit: () => void;
   onSelectReelVersion: (versionId: string) => void;
+  onPlaceSuggestedVisual: (sv: TopicVisualSuggestion) => void;
   onRunHighlightDetection: () => void;
   onTrimToHighlight: (h: HighlightSegment) => void;
   onRunCopyrightCheck: () => void;
@@ -86,14 +94,22 @@ const LANGUAGE_OPTIONS: Array<{ id: HeadlineLanguage; label: string }> = [
   { id: 'english', label: 'English' }
 ];
 
+const QUALITY_OPTIONS: Array<{ id: ExportQuality; label: string }> = [
+  { id: 'hd', label: 'HD 720p' },
+  { id: 'fhd', label: 'Full HD 1080p' },
+  { id: '4k', label: '4K 2160p' }
+];
+
 export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   clipCount,
   platform,
+  quality,
   selectedTemplateId,
   headlineLanguage,
-  highQuality,
   cropToFill,
   styleMode,
+  topicHint,
+  autoPlaceVisuals,
   enhancements,
   reelVersions,
   activeVersionId,
@@ -104,14 +120,17 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   highlights,
   copyrightReport,
   onSelectPlatform,
+  onSelectQuality,
   onSelectTemplate,
   onSelectLanguage,
-  onToggleQuality,
   onToggleCropToFill,
   onSelectStyleMode,
+  onChangeTopicHint,
+  onToggleAutoPlaceVisuals,
   onUpdateEnhancements,
   onRunMasterAutoEdit,
   onSelectReelVersion,
+  onPlaceSuggestedVisual,
   onRunHighlightDetection,
   onTrimToHighlight,
   onRunCopyrightCheck,
@@ -134,7 +153,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Template + Language + 1-Click Auto Generator */}
+      {/* AI Reel Director Card */}
       <div
         className="panel-card"
         style={{
@@ -147,14 +166,14 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Wand2 size={18} style={{ color: 'var(--coral)' }} />
-            <h3 style={{ fontSize: 16 }}>AI Islamic &amp; News Reel Generator</h3>
+            <h3 style={{ fontSize: 16 }}>AI Reel Studio &amp; Topic Director</h3>
           </div>
           <span className="badge" style={{ color: 'var(--safe)', background: 'var(--safe-soft)' }}>
-            Auto 9:16
+            {quality.toUpperCase()} Ready
           </span>
         </div>
 
-        {/* 7 Quick Templates */}
+        {/* 8 Built-In Templates */}
         <div>
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>Reel Template</div>
           <div className="scroll-row">
@@ -171,10 +190,25 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
           </div>
         </div>
 
-        {/* Headline Language */}
+        {/* Spoken Topic Hint / Override */}
+        <div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+            Spoken Topic (optional — AI also auto-detects from video &amp; filename)
+          </div>
+          <input
+            type="text"
+            className="input-field"
+            placeholder="e.g. Patience in Islam, Budget 2026 News, Palestine Update..."
+            value={topicHint}
+            dir="auto"
+            onChange={(e) => onChangeTopicHint(e.target.value)}
+          />
+        </div>
+
+        {/* Language & Platform */}
         <div>
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
-            <Languages size={12} /> AI Headline &amp; Subtitle Language
+            <Languages size={12} /> AI Headline &amp; Urdu Subtitle Language
           </div>
           <div className="scroll-row">
             {LANGUAGE_OPTIONS.map((lang) => (
@@ -190,7 +224,6 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
           </div>
         </div>
 
-        {/* Platform Preset */}
         <div className="scroll-row">
           {(Object.keys(PLATFORM_SPECS) as TargetPlatform[]).map((pKey) => {
             const spec = PLATFORM_SPECS[pKey];
@@ -207,7 +240,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
           })}
         </div>
 
-        {/* Style Mode Cards */}
+        {/* Style Modes */}
         <div
           style={{
             display: 'grid',
@@ -251,24 +284,35 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
           })}
         </div>
 
+        {/* Export Resolution (HD / Full HD / 4K) + Visual Auto-Place */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {QUALITY_OPTIONS.map((q) => (
+            <button
+              key={q.id}
+              type="button"
+              className={`chip indigo ${quality === q.id ? 'active' : ''}`}
+              onClick={() => onSelectQuality(q.id)}
+            >
+              {q.label}
+            </button>
+          ))}
           <button
             type="button"
-            className={`chip indigo ${highQuality ? 'active' : ''}`}
-            onClick={onToggleQuality}
+            className={`chip ${cropToFill ? 'active' : ''}`}
+            onClick={onToggleCropToFill}
           >
-            {highQuality ? '1080p Full HD' : '720p HD Fast'}
+            {cropToFill ? 'AI Speaker Crop' : 'Fit Frame'}
           </button>
           <button
             type="button"
-            className={`chip indigo ${cropToFill ? 'active' : ''}`}
-            onClick={onToggleCropToFill}
+            className={`chip ${autoPlaceVisuals ? 'active' : ''}`}
+            onClick={onToggleAutoPlaceVisuals}
           >
-            {cropToFill ? 'AI Speaker Focus Crop' : 'Fit Whole Frame'}
+            {autoPlaceVisuals ? 'Auto-Place Topic Visuals' : 'Manual B-Roll'}
           </button>
         </div>
 
-        {/* Giant One-Click Auto Generate Reel Button */}
+        {/* Master 1-Click Auto Edit */}
         <button
           type="button"
           className="btn btn-primary"
@@ -278,10 +322,10 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
         >
           <Sparkles size={18} />
           {isAutoEditing
-            ? 'Generating Headlines, Subtitles & 3 Reels...'
+            ? 'Detecting Topic, Placing B-Roll & Captions...'
             : clipCount === 0
-            ? 'Upload Video First to Auto Generate'
-            : `Auto Generate ${activeTemplate.label} Reel`}
+            ? 'Upload Video First to Auto Edit'
+            : `Auto Edit ${activeTemplate.label} Reel`}
         </button>
       </div>
 
@@ -325,13 +369,72 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
         </div>
       )}
 
-      {/* Auto Content Pack: Thumbnail + Clickbait Titles + Urdu Headline + Hashtags + Scene Detection */}
+      {/* AI Topic Detection, Supporting Visual Finder, Thumbnail & Headlines */}
       {aiSummary && (
-        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <h3 style={{ fontSize: 16 }}>AI Headlines, Clickbait Titles &amp; Thumbnail</h3>
+            <div>
+              <h3 style={{ fontSize: 16 }}>AI Topic, Supporting Visuals &amp; Thumbnail</h3>
+              <div style={{ fontSize: 12, color: 'var(--cyan)', marginTop: 2 }}>
+                Detected Topic: <strong>{aiSummary.detectedTopic}</strong>
+              </div>
+            </div>
             <span className="badge">{aiSummary.analyzedWithGemini ? 'Gemini AI' : 'On-Device AI'}</span>
           </div>
+
+          {/* Supporting Topic Visuals & B-Roll Suggestions */}
+          {aiSummary.suggestedVisuals.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <ImagePlus size={14} style={{ color: 'var(--safe)' }} />
+                Relevant Supporting Visuals (Click to Add on Timeline)
+              </div>
+              <div className="scroll-row">
+                {aiSummary.suggestedVisuals.map((sv) => (
+                  <div
+                    key={sv.id}
+                    style={{
+                      minWidth: 165,
+                      maxWidth: 175,
+                      background: 'var(--surface-2)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 12,
+                      padding: 8,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6
+                    }}
+                  >
+                    <img
+                      src={sv.url}
+                      alt={sv.title}
+                      style={{
+                        width: '100%',
+                        height: 82,
+                        objectFit: 'cover',
+                        borderRadius: 8,
+                        background: '#000'
+                      }}
+                    />
+                    <div style={{ fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {sv.title}
+                    </div>
+                    <div className="font-mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                      {sv.sourceLabel} · {sv.suggestedStartSec}s
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => onPlaceSuggestedVisual(sv)}
+                      style={{ minHeight: 32, padding: '4px 8px', fontSize: 11 }}
+                    >
+                      Place on Timeline
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {aiSummary.thumbnailDataUrl && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -353,12 +456,11 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
                 style={{ textDecoration: 'none', minHeight: 38 }}
               >
                 <Download size={15} />
-                Download Auto Thumbnail (.JPG)
+                Download Thumbnail ({aiSummary.thumbnailText})
               </a>
             </div>
           )}
 
-          {/* Urdu Headline */}
           <div style={{ background: 'var(--surface-2)', borderRadius: 12, padding: 10 }}>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Auto Urdu Headline</div>
             <div style={{ fontSize: 16, fontWeight: 700, color: '#fde68a' }} dir="rtl">
@@ -366,7 +468,6 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
             </div>
           </div>
 
-          {/* Clickbait Title Suggestions */}
           {aiSummary.clickbaitTitles.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
@@ -422,7 +523,6 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
             </button>
           </div>
 
-          {/* Detected Scenes */}
           {aiSummary.scenesDetected.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -441,7 +541,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
         </div>
       )}
 
-      {/* AI Enhancements & Visual Effects Library */}
+      {/* AI Enhancements & Effects */}
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <h3 style={{ fontSize: 16 }}>AI Reel Optimization &amp; Effects</h3>
 
@@ -450,7 +550,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
             [
               { key: 'autoCutSilence', label: 'Auto Cut Silence' },
               { key: 'autoColorGrade', label: 'AI Color Correction' },
-              { key: 'autoAudioCleanup', label: 'AI Noise Removal & Voice' },
+              { key: 'autoAudioCleanup', label: 'AI Voice & Noise Cleanup' },
               { key: 'autoFaceFocus', label: 'AI Speaker Position' },
               { key: 'motionBlur', label: 'Motion Blur' },
               { key: 'shakeEffect', label: 'Camera Shake' },
@@ -523,7 +623,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
 
         {highlights.length === 0 ? (
           <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-            Scans motion deltas &amp; audio energy spikes to locate your highest-retention speech moments.
+            Scans motion deltas &amp; audio spikes to locate your highest-retention speech moments.
           </p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -605,20 +705,8 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               <strong>Visual:</strong> {copyrightReport.visualRiskNote}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <div style={{ background: 'var(--surface-2)', padding: 8, borderRadius: 10, fontSize: 11 }}>
-                <strong>Reels/TikTok:</strong> {copyrightReport.reelsReadiness}
-              </div>
-              <div style={{ background: 'var(--surface-2)', padding: 8, borderRadius: 10, fontSize: 11 }}>
-                <strong>YouTube:</strong> {copyrightReport.youtubeReadiness}
-              </div>
-            </div>
             {copyrightReport.findings.some((f) => f.shouldMuteAudio) && (
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={onMuteFlaggedAudio}
-              >
+              <button type="button" className="btn btn-danger" onClick={onMuteFlaggedAudio}>
                 <VolumeX size={15} />
                 Mute Flagged Clip Audio
               </button>
@@ -626,7 +714,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
           </div>
         ) : (
           <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-            Inspects audio tracks &amp; clip signals for background song or watermark risks before posting to Reels, TikTok, or YouTube.
+            Inspects audio tracks &amp; visual clips for commercial song or watermark risks before publishing.
           </p>
         )}
       </div>

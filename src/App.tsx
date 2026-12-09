@@ -3,8 +3,8 @@ import {
   Captions,
   Download,
   Film,
+  Frame,
   KeyRound,
-  LayoutTemplate,
   Music,
   Upload,
   Wand2,
@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import { AiStudioPanel } from './components/AiStudioPanel';
 import { AudioMusicPanel } from './components/AudioMusicPanel';
-import { TemplateBackgroundPanel } from './components/TemplateBackgroundPanel';
+import { FrameSystemPanel } from './components/FrameSystemPanel';
+import { MultiTrackTimeline } from './components/MultiTrackTimeline';
 import { TextAndCaptionsPanel } from './components/TextAndCaptionsPanel';
 import { TimelinePanel } from './components/TimelinePanel';
 import { VideoPreviewStage } from './components/VideoPreviewStage';
@@ -25,6 +26,11 @@ import {
   runMasterAutoEdit,
   setSessionGeminiKey
 } from './engine/aiDirector';
+import {
+  deleteCustomTemplate,
+  loadSavedTemplates,
+  saveCustomTemplate
+} from './engine/brollEngine';
 import { exportTimelineVideo } from './engine/videoExporter';
 import { inspectUploadedVideo } from './engine/videoInspect';
 import {
@@ -35,33 +41,50 @@ import {
   CopyrightCheckReport,
   EditorStyleMode,
   EnergyPoint,
+  ExportQuality,
   ExportResult,
-  HeadlineBannerConfig,
+  FrameSystemConfig,
   HeadlineLanguage,
   HighlightSegment,
   ImageOverlay,
+  MotionGraphicItem,
   MusicTrack,
   PLATFORM_SPECS,
   REEL_TEMPLATES,
   ReelTemplateId,
   ReelVersion,
+  SavedReelTemplate,
   SfxEvent,
   StickerOverlay,
   TargetPlatform,
   TextOverlay,
+  TopicVisualSuggestion,
   VideoClip,
-  WatermarkConfig
+  VideoOverlayClip
 } from './types/editor';
 import { formatBytes, formatTime, getEffectiveClipDuration } from './utils/formatters';
 
-type WorkspaceTab = 'ai' | 'template' | 'clips' | 'text' | 'music';
+type WorkspaceTab = 'ai' | 'frame' | 'text' | 'clips' | 'music';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-const DEFAULT_TEMPLATE = REEL_TEMPLATES[0]; // Islamic Lecture Template by default
+const DEFAULT_TEMPLATE = REEL_TEMPLATES[0];
+
+function cloneFrame(src: FrameSystemConfig): FrameSystemConfig {
+  return {
+    topBanner: { ...src.topBanner },
+    bottomBanner: { ...src.bottomBanner },
+    leftOverlay: { ...src.leftOverlay },
+    rightOverlay: { ...src.rightOverlay },
+    logoArea: { ...src.logoArea },
+    watermark: { ...src.watermark },
+    customFrameUrl: src.customFrameUrl,
+    customFrameOpacity: src.customFrameOpacity
+  };
+}
 
 export function App() {
   const [sourceClips, setSourceClips] = useState<VideoClip[]>([]);
@@ -70,19 +93,19 @@ export function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('ai');
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<ReelTemplateId>(DEFAULT_TEMPLATE.id);
+  const [savedTemplates, setSavedTemplates] = useState<SavedReelTemplate[]>(() => loadSavedTemplates());
   const [headlineLanguage, setHeadlineLanguage] = useState<HeadlineLanguage>('bilingual');
   const [platform, setPlatform] = useState<TargetPlatform>(DEFAULT_TEMPLATE.recommendedPlatform);
-  const [highQuality, setHighQuality] = useState(true);
+  const [quality, setQuality] = useState<ExportQuality>('fhd');
   const [cropToFill, setCropToFill] = useState(true);
   const [styleMode, setStyleMode] = useState<EditorStyleMode>(DEFAULT_TEMPLATE.recommendedStyle);
+  const [topicHint, setTopicHint] = useState('');
+  const [autoPlaceVisuals, setAutoPlaceVisuals] = useState(true);
   const [enhancements, setEnhancements] = useState<AiEnhancementSettings>(() =>
     getDefaultEnhancementsForStyle(DEFAULT_TEMPLATE.recommendedStyle)
   );
 
-  const [topBanner, setTopBanner] = useState<HeadlineBannerConfig>(() => ({ ...DEFAULT_TEMPLATE.topBanner }));
-  const [bottomBanner, setBottomBanner] = useState<HeadlineBannerConfig>(() => ({
-    ...DEFAULT_TEMPLATE.bottomBanner
-  }));
+  const [frame, setFrame] = useState<FrameSystemConfig>(() => cloneFrame(DEFAULT_TEMPLATE.frame));
   const [background, setBackground] = useState<BackgroundConfig>(() => ({ ...DEFAULT_TEMPLATE.background }));
 
   const [reelVersions, setReelVersions] = useState<ReelVersion[]>([]);
@@ -90,17 +113,10 @@ export function App() {
 
   const [overlays, setOverlays] = useState<TextOverlay[]>([]);
   const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
+  const [videoOverlays, setVideoOverlays] = useState<VideoOverlayClip[]>([]);
   const [imageOverlays, setImageOverlays] = useState<ImageOverlay[]>([]);
+  const [motionGraphics, setMotionGraphics] = useState<MotionGraphicItem[]>([]);
   const [stickers, setStickers] = useState<StickerOverlay[]>([]);
-  const [watermark, setWatermark] = useState<WatermarkConfig>({
-    enabled: false,
-    text: '@ClipCraftStudio',
-    x: 0.5,
-    y: 0.87,
-    fontSize: 18,
-    color: '#ffffff',
-    opacity: 0.72
-  });
 
   const [captions, setCaptions] = useState<CaptionSegment[]>([]);
   const [burnCaptions, setBurnCaptions] = useState(true);
@@ -164,13 +180,39 @@ export function App() {
     setStyleMode(tpl.recommendedStyle);
     setPlatform(tpl.recommendedPlatform);
     setEnhancements(getDefaultEnhancementsForStyle(tpl.recommendedStyle));
-    setTopBanner({ ...tpl.topBanner });
-    setBottomBanner({ ...tpl.bottomBanner });
+    setFrame(cloneFrame(tpl.frame));
     setBackground((prev) => ({
       ...tpl.background,
       imageUrl: prev.mode === 'image' ? prev.imageUrl : tpl.background.imageUrl
     }));
-    setStatusMessage(`Applied ${tpl.label} template.`);
+    setStatusMessage(`Applied ${tpl.label} template & 6-zone frame.`);
+  };
+
+  const handleApplySavedTemplate = (tpl: SavedReelTemplate) => {
+    setPlatform(tpl.platform);
+    setStyleMode(tpl.styleMode);
+    setFrame(cloneFrame(tpl.frame));
+    setBackground({ ...tpl.background });
+    setStatusMessage(`Loaded saved template "${tpl.name}".`);
+  };
+
+  const handleSaveCustomTemplate = (name: string) => {
+    const item: SavedReelTemplate = {
+      id: crypto.randomUUID(),
+      name,
+      savedAt: Date.now(),
+      platform,
+      styleMode,
+      frame: cloneFrame(frame),
+      background: { ...background }
+    };
+    const next = saveCustomTemplate(item);
+    setSavedTemplates(next);
+    setStatusMessage(`Saved custom frame template "${name}".`);
+  };
+
+  const handleDeleteCustomTemplate = (id: string) => {
+    setSavedTemplates(deleteCustomTemplate(id));
   };
 
   const handleSelectStyleMode = (nextStyle: EditorStyleMode) => {
@@ -197,7 +239,7 @@ export function App() {
       });
       setActiveTab('ai');
       setStatusMessage(
-        `Uploaded ${inspected.length} clip(s). Pick a template & click Auto Generate Reel.`
+        `Uploaded ${inspected.length} clip(s). Click Auto Edit or customize your 6-zone frame.`
       );
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Failed to import video.');
@@ -286,13 +328,14 @@ export function App() {
     setClips(ver.clips);
     setSelectedClipId(ver.clips[0]?.id ?? null);
     setOverlays(ver.overlays);
+    setImageOverlays(ver.imageOverlays);
+    setMotionGraphics(ver.motionGraphics);
     setStickers(ver.stickers);
     setCaptions(ver.captions);
     setSfxEvents(ver.sfxEvents);
     setMusic(ver.music);
     setEnhancements(ver.enhancements);
-    setTopBanner(ver.topBanner);
-    setBottomBanner(ver.bottomBanner);
+    setFrame(cloneFrame(ver.frame));
     setPlayheadSec(0);
   };
 
@@ -309,25 +352,48 @@ export function App() {
         styleMode,
         enhancements,
         activeTemplateSpec,
-        headlineLanguage
+        headlineLanguage,
+        frame,
+        topicHint,
+        autoPlaceVisuals
       );
       setReelVersions(res.versions);
       if (res.versions[0]) {
         applyReelVersion(res.versions[0]);
       }
-      setTopBanner(res.topBanner);
-      setBottomBanner(res.bottomBanner);
+      setFrame(cloneFrame(res.frame));
       setAiSummary(res.summary);
       setEnergyCurve(res.energyCurve);
       setHighlights(res.highlights);
       setStatusMessage(
-        `${activeTemplateSpec.label} reel generated with Urdu/Arabic/English banners, captions & 3 versions!`
+        `Topic "${res.summary.detectedTopic}" edited — banners, Urdu/English captions, ${res.versions[0]?.imageOverlays.length || 0} supporting visual(s) & 3 reel versions ready!`
       );
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'AI Auto-Edit failed.');
     } finally {
       setIsAutoEditing(false);
     }
+  };
+
+  const handlePlaceSuggestedVisual = (sv: TopicVisualSuggestion) => {
+    const start = Math.min(sv.suggestedStartSec, Math.max(0, totalDurationSec - 1));
+    const end = Math.min(Math.max(start + 2.4, sv.suggestedEndSec), Math.max(3, totalDurationSec || 6));
+    setImageOverlays((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        name: sv.title,
+        url: sv.url,
+        startSec: start,
+        endSec: end,
+        x: 0.72,
+        y: 0.34,
+        scale: 0.36,
+        opacity: 0.96,
+        topicTag: sv.topic
+      }
+    ]);
+    setStatusMessage(`Placed "${sv.title}" onto Track V2.`);
   };
 
   const handleSelectReelVersion = (versionId: string) => {
@@ -366,12 +432,18 @@ export function App() {
     if (clips.length === 0) return;
     setIsGeneratingCaptions(true);
     try {
-      const res = await runAiCaptions(clips, totalDurationSec, styleMode, headlineLanguage);
+      const res = await runAiCaptions(
+        clips,
+        totalDurationSec,
+        styleMode,
+        headlineLanguage,
+        topicHint || aiSummary?.detectedTopic
+      );
       setCaptions(res.captions);
       setStatusMessage(
         res.usedGemini
-          ? `Synced ${res.captions.length} Gemini AI captions.`
-          : `Synced ${res.captions.length} timed captions — tap any line to edit.`
+          ? `Synced ${res.captions.length} Gemini AI Urdu & English captions.`
+          : `Synced ${res.captions.length} timed Urdu & English captions.`
       );
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Caption generation failed.');
@@ -410,7 +482,7 @@ export function App() {
             ...prev,
             overallLevel: 'safe',
             score: 14,
-            audioRiskNote: 'Flagged clip audio muted. Safe to pair with ClipCraft royalty-free music.',
+            audioRiskNote: 'Flagged clip audio muted. Safe to pair with ClipCraft royalty-free audio.',
             findings: prev.findings.map((f) =>
               flaggedIds.has(f.clipId) ? { ...f, riskLevel: 'safe', shouldMuteAudio: false } : f
             )
@@ -428,22 +500,26 @@ export function App() {
     const controller = new AbortController();
     exportAbortRef.current = controller;
     setExportResult(null);
-    setExportProgress({ active: true, percent: 0, stage: 'Preparing 9:16 template, banners & audio mixer...' });
+    setExportProgress({
+      active: true,
+      percent: 0,
+      stage: `Preparing ${quality.toUpperCase()} render, 6-zone frame & multi-track mixer...`
+    });
 
     try {
       const result = await exportTimelineVideo({
         clips,
         platform,
-        highQuality,
+        quality,
         cropToFill,
         enhancements,
         background,
-        topBanner,
-        bottomBanner,
+        frame,
         overlays,
+        videoOverlays,
         imageOverlays,
+        motionGraphics,
         stickers,
-        watermark,
         captions,
         burnCaptions,
         sfxEvents,
@@ -480,7 +556,7 @@ export function App() {
           <div>
             <h1 style={{ fontSize: 18, lineHeight: 1.1 }}>ClipCraft AI</h1>
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              Islamic &amp; News Reel Studio
+              Social Reel Studio · 6-Zone Frame &amp; 4K
             </div>
           </div>
         </div>
@@ -527,43 +603,10 @@ export function App() {
             style={{ minHeight: 38, padding: '6px 14px' }}
           >
             <Download size={15} />
-            Export
+            Export {quality.toUpperCase()}
           </button>
         </div>
       </header>
-
-      {/* Guided Step Strip */}
-      <div
-        style={{
-          maxWidth: 1440,
-          width: '100%',
-          margin: '8px auto 0',
-          padding: '0 16px'
-        }}
-      >
-        <div className="scroll-row" style={{ gap: 6 }}>
-          {[
-            { label: '1. Upload Video', done: clips.length > 0 },
-            { label: `2. ${activeTemplateSpec.label}`, done: true },
-            { label: '3. AI Headlines & Cuts', done: reelVersions.length > 0 },
-            { label: '4. Edit Banners & BG', done: reelVersions.length > 0 },
-            { label: '5. Export HD', done: Boolean(exportResult) }
-          ].map((step) => (
-            <span
-              key={step.label}
-              className="badge"
-              style={{
-                padding: '5px 10px',
-                background: step.done ? 'var(--safe-soft)' : 'var(--surface-2)',
-                color: step.done ? 'var(--safe)' : 'var(--text-muted)',
-                border: '1px solid var(--border)'
-              }}
-            >
-              {step.label}
-            </span>
-          ))}
-        </div>
-      </div>
 
       {/* Status Toast */}
       {statusMessage && (
@@ -601,7 +644,7 @@ export function App() {
 
       {/* Main Responsive Studio */}
       <main className="studio-main">
-        {/* Left Column: Preview Stage */}
+        {/* Left Column: Preview Stage + Multi-Track Timeline */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {clips.length === 0 ? (
             <div className="panel-card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -622,9 +665,9 @@ export function App() {
                     padding: 18
                   }}
                 >
-                  <h2 style={{ fontSize: 22 }}>AI Islamic &amp; News Reel Generator</h2>
+                  <h2 style={{ fontSize: 22 }}>AI Social Media Reel Studio</h2>
                   <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
-                    Upload any lecture, speech, or news clip — AI auto-builds a 9:16 vertical reel with Urdu/Arabic/English banners, captions, speaker tracking, and custom backgrounds.
+                    6-Zone Customizable Frame System, Green Screen Chroma Key, Multi-Track Timeline, Topic Visual Finder, Urdu/Arabic/English Captions &amp; 4K Export.
                   </p>
                 </div>
               </div>
@@ -642,46 +685,73 @@ export function App() {
               </div>
             </div>
           ) : (
-            <VideoPreviewStage
-              clips={clips}
-              platform={platform}
-              styleMode={styleMode}
-              activeVersionName={activeVersionName}
-              cropToFill={cropToFill}
-              highQuality={highQuality}
-              enhancements={enhancements}
-              background={background}
-              topBanner={topBanner}
-              bottomBanner={bottomBanner}
-              overlays={overlays}
-              imageOverlays={imageOverlays}
-              stickers={stickers}
-              watermark={watermark}
-              captions={captions}
-              burnCaptions={burnCaptions}
-              sfxEvents={sfxEvents}
-              music={music}
-              energyCurve={energyCurve}
-              playheadSec={playheadSec}
-              selectedOverlayId={selectedOverlayId}
-              onSelectOverlay={setSelectedOverlayId}
-              onMoveTextOverlay={(id, x, y) =>
-                setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, x, y } : o)))
-              }
-              onMoveImageOverlay={(id, x, y) =>
-                setImageOverlays((prev) => prev.map((img) => (img.id === id ? { ...img, x, y } : img)))
-              }
-              onMoveSticker={(id, x, y) =>
-                setStickers((prev) => prev.map((st) => (st.id === id ? { ...st, x, y } : st)))
-              }
-              onMoveWatermark={(x, y) => setWatermark((prev) => ({ ...prev, x, y }))}
-              onPlayheadChange={setPlayheadSec}
-              onSplitAtPlayhead={() => handleSplitClip()}
-            />
+            <>
+              <VideoPreviewStage
+                clips={clips}
+                platform={platform}
+                quality={quality}
+                styleMode={styleMode}
+                activeVersionName={activeVersionName}
+                cropToFill={cropToFill}
+                enhancements={enhancements}
+                background={background}
+                frame={frame}
+                overlays={overlays}
+                videoOverlays={videoOverlays}
+                imageOverlays={imageOverlays}
+                motionGraphics={motionGraphics}
+                stickers={stickers}
+                captions={captions}
+                burnCaptions={burnCaptions}
+                sfxEvents={sfxEvents}
+                music={music}
+                energyCurve={energyCurve}
+                playheadSec={playheadSec}
+                selectedOverlayId={selectedOverlayId}
+                onSelectOverlay={setSelectedOverlayId}
+                onMoveTextOverlay={(id, x, y) =>
+                  setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, x, y } : o)))
+                }
+                onMoveVideoOverlay={(id, x, y) =>
+                  setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, x, y } : v)))
+                }
+                onMoveImageOverlay={(id, x, y) =>
+                  setImageOverlays((prev) => prev.map((img) => (img.id === id ? { ...img, x, y } : img)))
+                }
+                onMoveSticker={(id, x, y) =>
+                  setStickers((prev) => prev.map((st) => (st.id === id ? { ...st, x, y } : st)))
+                }
+                onMoveLogo={(x, y) =>
+                  setFrame((prev) => ({ ...prev, logoArea: { ...prev.logoArea, x, y } }))
+                }
+                onMoveWatermark={(x, y) =>
+                  setFrame((prev) => ({ ...prev, watermark: { ...prev.watermark, x, y } }))
+                }
+                onPlayheadChange={setPlayheadSec}
+                onSplitAtPlayhead={() => handleSplitClip()}
+              />
+
+              <MultiTrackTimeline
+                clips={clips}
+                videoOverlays={videoOverlays}
+                imageOverlays={imageOverlays}
+                overlays={overlays}
+                motionGraphics={motionGraphics}
+                captions={captions}
+                music={music}
+                sfxEvents={sfxEvents}
+                playheadSec={playheadSec}
+                totalDurationSec={totalDurationSec}
+                selectedClipId={selectedClipId}
+                onSeek={setPlayheadSec}
+                onSelectClip={setSelectedClipId}
+                onJumpTab={(t) => setActiveTab(t)}
+              />
+            </>
           )}
         </section>
 
-        {/* Right Column: Tools & Workspace */}
+        {/* Right Column: Inspector & Studio Panels */}
         <section>
           <div className="desktop-tabs">
             <button
@@ -689,21 +759,21 @@ export function App() {
               className={`chip ${activeTab === 'ai' ? 'active' : ''}`}
               onClick={() => setActiveTab('ai')}
             >
-              <Wand2 size={14} /> AI Generator
+              <Wand2 size={14} /> AI Studio
             </button>
             <button
               type="button"
-              className={`chip ${activeTab === 'template' ? 'active' : ''}`}
-              onClick={() => setActiveTab('template')}
+              className={`chip ${activeTab === 'frame' ? 'active' : ''}`}
+              onClick={() => setActiveTab('frame')}
             >
-              <LayoutTemplate size={14} /> Banners &amp; BG
+              <Frame size={14} /> Frame &amp; BG
             </button>
             <button
               type="button"
               className={`chip ${activeTab === 'text' ? 'active' : ''}`}
               onClick={() => setActiveTab('text')}
             >
-              <Captions size={14} /> Text, PNG &amp; Captions
+              <Captions size={14} /> Text, VFX &amp; Overlays
             </button>
             <button
               type="button"
@@ -717,7 +787,7 @@ export function App() {
               className={`chip indigo ${activeTab === 'music' ? 'active' : ''}`}
               onClick={() => setActiveTab('music')}
             >
-              <Music size={14} /> Audio &amp; Nasheed
+              <Music size={14} /> Audio &amp; Music
             </button>
           </div>
 
@@ -725,11 +795,13 @@ export function App() {
             <AiStudioPanel
               clipCount={clips.length}
               platform={platform}
+              quality={quality}
               selectedTemplateId={selectedTemplateId}
               headlineLanguage={headlineLanguage}
-              highQuality={highQuality}
               cropToFill={cropToFill}
               styleMode={styleMode}
+              topicHint={topicHint}
+              autoPlaceVisuals={autoPlaceVisuals}
               enhancements={enhancements}
               reelVersions={reelVersions}
               activeVersionId={activeVersionId}
@@ -740,14 +812,17 @@ export function App() {
               highlights={highlights}
               copyrightReport={copyrightReport}
               onSelectPlatform={setPlatform}
+              onSelectQuality={setQuality}
               onSelectTemplate={handleSelectTemplate}
               onSelectLanguage={setHeadlineLanguage}
-              onToggleQuality={() => setHighQuality((q) => !q)}
               onToggleCropToFill={() => setCropToFill((c) => !c)}
               onSelectStyleMode={handleSelectStyleMode}
+              onChangeTopicHint={setTopicHint}
+              onToggleAutoPlaceVisuals={() => setAutoPlaceVisuals((v) => !v)}
               onUpdateEnhancements={(patch) => setEnhancements((prev) => ({ ...prev, ...patch }))}
               onRunMasterAutoEdit={handleRunMasterAutoEdit}
               onSelectReelVersion={handleSelectReelVersion}
+              onPlaceSuggestedVisual={handlePlaceSuggestedVisual}
               onRunHighlightDetection={handleRunHighlights}
               onTrimToHighlight={handleTrimToHighlight}
               onRunCopyrightCheck={handleRunCopyrightCheck}
@@ -755,15 +830,29 @@ export function App() {
             />
           )}
 
-          {activeTab === 'template' && (
-            <TemplateBackgroundPanel
+          {activeTab === 'frame' && (
+            <FrameSystemPanel
               selectedTemplateId={selectedTemplateId}
-              topBanner={topBanner}
-              bottomBanner={bottomBanner}
+              savedTemplates={savedTemplates}
+              frame={frame}
               background={background}
               onSelectTemplate={handleSelectTemplate}
-              onUpdateTopBanner={(patch) => setTopBanner((prev) => ({ ...prev, ...patch }))}
-              onUpdateBottomBanner={(patch) => setBottomBanner((prev) => ({ ...prev, ...patch }))}
+              onApplySavedTemplate={handleApplySavedTemplate}
+              onSaveCustomTemplate={handleSaveCustomTemplate}
+              onDeleteCustomTemplate={handleDeleteCustomTemplate}
+              onUpdateFrame={(patch) => setFrame((prev) => ({ ...prev, ...patch }))}
+              onUpdateTopBanner={(patch) =>
+                setFrame((prev) => ({ ...prev, topBanner: { ...prev.topBanner, ...patch } }))
+              }
+              onUpdateBottomBanner={(patch) =>
+                setFrame((prev) => ({ ...prev, bottomBanner: { ...prev.bottomBanner, ...patch } }))
+              }
+              onUpdateLeftOverlay={(patch) =>
+                setFrame((prev) => ({ ...prev, leftOverlay: { ...prev.leftOverlay, ...patch } }))
+              }
+              onUpdateRightOverlay={(patch) =>
+                setFrame((prev) => ({ ...prev, rightOverlay: { ...prev.rightOverlay, ...patch } }))
+              }
               onUpdateBackground={(patch) => setBackground((prev) => ({ ...prev, ...patch }))}
             />
           )}
@@ -787,9 +876,10 @@ export function App() {
               totalDurationSec={totalDurationSec}
               playheadSec={playheadSec}
               overlays={overlays}
+              videoOverlays={videoOverlays}
               imageOverlays={imageOverlays}
+              motionGraphics={motionGraphics}
               stickers={stickers}
-              watermark={watermark}
               captions={captions}
               burnCaptions={burnCaptions}
               isGeneratingCaptions={isGeneratingCaptions}
@@ -801,6 +891,13 @@ export function App() {
                 setOverlays((prev) => prev.filter((o) => o.id !== id));
                 if (selectedOverlayId === id) setSelectedOverlayId(null);
               }}
+              onAddVideoOverlay={(vOv) => setVideoOverlays((prev) => [...prev, vOv])}
+              onUpdateVideoOverlay={(id, patch) =>
+                setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch } : v)))
+              }
+              onRemoveVideoOverlay={(id) =>
+                setVideoOverlays((prev) => prev.filter((v) => v.id !== id))
+              }
               onAddImageOverlay={(img) => setImageOverlays((prev) => [...prev, img])}
               onUpdateImageOverlay={(id, patch) =>
                 setImageOverlays((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)))
@@ -808,9 +905,12 @@ export function App() {
               onRemoveImageOverlay={(id) =>
                 setImageOverlays((prev) => prev.filter((i) => i.id !== id))
               }
+              onAddMotionGraphic={(mg) => setMotionGraphics((prev) => [...prev, mg])}
+              onRemoveMotionGraphic={(id) =>
+                setMotionGraphics((prev) => prev.filter((m) => m.id !== id))
+              }
               onAddSticker={(st) => setStickers((prev) => [...prev, st])}
               onRemoveSticker={(id) => setStickers((prev) => prev.filter((s) => s.id !== id))}
-              onUpdateWatermark={(patch) => setWatermark((prev) => ({ ...prev, ...patch }))}
               onGenerateAiCaptions={handleGenerateCaptions}
               onUpdateCaption={(id, patch) =>
                 setCaptions((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
@@ -847,15 +947,15 @@ export function App() {
           onClick={() => setActiveTab('ai')}
         >
           <Wand2 size={18} />
-          AI Reel
+          AI Studio
         </button>
         <button
           type="button"
-          className={`mobile-nav-btn ${activeTab === 'template' ? 'active' : ''}`}
-          onClick={() => setActiveTab('template')}
+          className={`mobile-nav-btn ${activeTab === 'frame' ? 'active' : ''}`}
+          onClick={() => setActiveTab('frame')}
         >
-          <LayoutTemplate size={18} />
-          Banners
+          <Frame size={18} />
+          Frame
         </button>
         <button
           type="button"
@@ -863,7 +963,7 @@ export function App() {
           onClick={() => setActiveTab('text')}
         >
           <Captions size={18} />
-          Text/PNG
+          VFX/Text
         </button>
         <button
           type="button"
@@ -887,7 +987,9 @@ export function App() {
       {exportProgress.active && (
         <div className="modal-backdrop">
           <div className="modal-box" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h3 style={{ fontSize: 18 }}>Exporting {PLATFORM_SPECS[platform].shortLabel} Video</h3>
+            <h3 style={{ fontSize: 18 }}>
+              Exporting {PLATFORM_SPECS[platform].shortLabel} ({quality.toUpperCase()})
+            </h3>
             <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{exportProgress.stage}</div>
             <div style={{ height: 10, borderRadius: 999, background: 'var(--surface-3)', overflow: 'hidden' }}>
               <div
@@ -975,9 +1077,7 @@ export function App() {
               </button>
             </div>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-              On-device silence removal, speaker tracking, Urdu/Arabic/English headline banners, captions, highlights, and thumbnail generation work offline out-of-the-box.
-              Optionally add a Gemini API key (stored only in this browser session, or set{' '}
-              <code>VITE_GEMINI_API_KEY</code> in Vercel Environment Variables) for cloud multimodal frame &amp; speech headline analysis.
+              On-device topic detection, 6-zone frame design, Urdu/Arabic/English banners &amp; captions, Chroma Key, and 4K export work offline. Optionally add a Gemini API key for cloud multimodal video &amp; speech headline analysis.
             </p>
             <input
               type="password"

@@ -2,9 +2,11 @@ import {
   AiEnhancementSettings,
   BackgroundConfig,
   CaptionSegment,
+  ExportQuality,
   ExportResult,
-  HeadlineBannerConfig,
+  FrameSystemConfig,
   ImageOverlay,
+  MotionGraphicItem,
   MusicTrack,
   PLATFORM_SPECS,
   SfxEvent,
@@ -12,31 +14,33 @@ import {
   TargetPlatform,
   TextOverlay,
   VideoClip,
-  WatermarkConfig
+  VideoOverlayClip
 } from '../types/editor';
 import { getEffectiveClipDuration } from '../utils/formatters';
 import { connectVoiceCleanupChain, playSfxNow } from './audioEngine';
 import {
   drawEnhancedFrame,
-  drawHeadlineBanners,
-  drawImageOverlaysAndWatermark,
+  drawFrameSystem,
+  drawImageOverlays,
+  drawMotionGraphics,
   drawOverlaysCaptionsAndBar,
-  drawTemplateBackground
+  drawTemplateBackground,
+  drawVideoOverlays
 } from './canvasRenderer';
 
 export interface ExportOptions {
   clips: VideoClip[];
   platform: TargetPlatform;
-  highQuality: boolean;
+  quality: ExportQuality;
   cropToFill: boolean;
   enhancements: AiEnhancementSettings;
   background: BackgroundConfig;
-  topBanner: HeadlineBannerConfig;
-  bottomBanner: HeadlineBannerConfig;
+  frame: FrameSystemConfig;
   overlays: TextOverlay[];
+  videoOverlays: VideoOverlayClip[];
   imageOverlays: ImageOverlay[];
+  motionGraphics: MotionGraphicItem[];
   stickers: StickerOverlay[];
-  watermark: WatermarkConfig;
   captions: CaptionSegment[];
   burnCaptions: boolean;
   sfxEvents: SfxEvent[];
@@ -59,16 +63,16 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
   const {
     clips,
     platform,
-    highQuality,
+    quality,
     cropToFill,
     enhancements,
     background,
-    topBanner,
-    bottomBanner,
+    frame,
     overlays,
+    videoOverlays,
     imageOverlays,
+    motionGraphics,
     stickers,
-    watermark,
     captions,
     burnCaptions,
     sfxEvents,
@@ -82,12 +86,10 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
   }
 
   const spec = PLATFORM_SPECS[platform];
-  const width = highQuality ? spec.widthHd : spec.widthFast;
-  const height = highQuality ? spec.heightHd : spec.heightFast;
-
-  const scaleDown = Math.min(1, 1280 / Math.max(width, height));
-  const renderW = Math.round((width * scaleDown) / 2) * 2;
-  const renderH = Math.round((height * scaleDown) / 2) * 2;
+  const renderW =
+    quality === '4k' ? spec.width4k : quality === 'fhd' ? spec.widthFhd : spec.widthHd;
+  const renderH =
+    quality === '4k' ? spec.height4k : quality === 'fhd' ? spec.heightFhd : spec.heightHd;
 
   const canvas = document.createElement('canvas');
   canvas.width = renderW;
@@ -95,13 +97,40 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D is unavailable in this browser.');
 
-  // Preload background image & PNG overlays
+  // Preload all image assets (background, custom frame PNG, logo, side badges, PNG overlays)
   const bgImageEl = background.imageUrl ? await loadImageElement(background.imageUrl) : null;
   const imageMap = new Map<string, HTMLImageElement>();
+  const urlsToPreload = [
+    ...imageOverlays.map((ov) => ov.url),
+    frame.customFrameUrl,
+    frame.logoArea.imageUrl,
+    frame.leftOverlay.imageUrl,
+    frame.rightOverlay.imageUrl
+  ].filter((u): u is string => Boolean(u));
+
   await Promise.all(
-    imageOverlays.map(async (ov) => {
-      const loaded = await loadImageElement(ov.url);
-      if (loaded) imageMap.set(ov.url, loaded);
+    urlsToPreload.map(async (url) => {
+      if (!imageMap.has(url)) {
+        const loaded = await loadImageElement(url);
+        if (loaded) imageMap.set(url, loaded);
+      }
+    })
+  );
+
+  // Preload secondary video overlay elements
+  const videoOverlayElMap = new Map<string, HTMLVideoElement>();
+  await Promise.all(
+    videoOverlays.map(async (vOv) => {
+      const el = document.createElement('video');
+      el.src = vOv.url;
+      el.playsInline = true;
+      el.muted = true;
+      el.loop = true;
+      await new Promise<void>((res) => {
+        el.onloadedmetadata = () => res();
+        el.onerror = () => res();
+      });
+      videoOverlayElMap.set(vOv.id, el);
     })
   );
 
@@ -144,9 +173,12 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
   ];
   const mimeType = preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
 
+  const videoBitsPerSecond =
+    quality === '4k' ? 14_000_000 : quality === 'fhd' ? 6_000_000 : 3_000_000;
+
   const recorder = new MediaRecorder(combinedStream, {
     mimeType,
-    videoBitsPerSecond: highQuality ? 5_400_000 : 2_800_000
+    videoBitsPerSecond
   });
 
   const chunks: BlobPart[] = [];
@@ -190,7 +222,7 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
           clip.muted ? 0 : clip.volume
         );
       } catch {
-        // Fallback if browser restricts media element audio routing
+        // Fallback
       }
 
       await new Promise<void>((resolve, reject) => {
@@ -226,6 +258,17 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
           const localElapsed = Math.max(0, (currentPos - clip.trimStart) / clip.speed);
           const globalTime = elapsedGlobal + localElapsed;
 
+          // Sync secondary video overlays
+          for (const vOv of videoOverlays) {
+            const ovEl = videoOverlayElMap.get(vOv.id);
+            if (!ovEl) continue;
+            if (globalTime >= vOv.startSec && globalTime <= vOv.endSec) {
+              if (ovEl.paused) ovEl.play().catch(() => undefined);
+            } else if (!ovEl.paused) {
+              ovEl.pause();
+            }
+          }
+
           for (const sfx of sfxEvents) {
             if (!triggeredSfx.has(sfx.id) && globalTime >= sfx.atSec) {
               triggeredSfx.add(sfx.id);
@@ -249,17 +292,13 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
             background
           );
 
-          drawHeadlineBanners(ctx, renderW, renderH, globalTime, topBanner, bottomBanner);
+          drawVideoOverlays(ctx, renderW, renderH, globalTime, videoOverlays, videoOverlayElMap);
 
-          drawImageOverlaysAndWatermark(
-            ctx,
-            renderW,
-            renderH,
-            globalTime,
-            imageOverlays,
-            imageMap,
-            watermark
-          );
+          drawImageOverlays(ctx, renderW, renderH, globalTime, imageOverlays, imageMap);
+
+          drawFrameSystem(ctx, renderW, renderH, globalTime, frame, imageMap);
+
+          drawMotionGraphics(ctx, renderW, renderH, globalTime, motionGraphics);
 
           drawOverlaysCaptionsAndBar(
             ctx,
@@ -272,11 +311,11 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
             captions,
             burnCaptions,
             enhancements.viralProgressBar,
-            bottomBanner.enabled
+            frame.bottomBanner.enabled
           );
 
           const pct = Math.min(99, Math.round((globalTime / Math.max(0.1, totalDurationSec)) * 100));
-          onProgress(pct, `Rendering clip ${idx + 1}/${clips.length} (${pct}%)`);
+          onProgress(pct, `Rendering ${quality.toUpperCase()} · clip ${idx + 1}/${clips.length} (${pct}%)`);
 
           rafId = requestAnimationFrame(renderStep);
         };
@@ -287,12 +326,9 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
       elapsedGlobal += clipEffectiveDur;
     }
   } finally {
-    if (musicEl) {
-      musicEl.pause();
-    }
-    if (recorder.state !== 'inactive') {
-      recorder.stop();
-    }
+    if (musicEl) musicEl.pause();
+    videoOverlayElMap.forEach((v) => v.pause());
+    if (recorder.state !== 'inactive') recorder.stop();
     combinedStream.getTracks().forEach((t) => t.stop());
     await audioCtx.close().catch(() => undefined);
   }
@@ -307,7 +343,7 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
 
   return {
     blobUrl: URL.createObjectURL(blob),
-    fileName: `ClipCraft_${spec.shortLabel}_${Date.now()}.${ext}`,
+    fileName: `ClipCraft_${spec.shortLabel}_${quality.toUpperCase()}_${Date.now()}.${ext}`,
     mimeType,
     sizeBytes: blob.size,
     durationSec: totalDurationSec,

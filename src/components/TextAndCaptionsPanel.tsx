@@ -2,24 +2,27 @@ import React, { useRef, useState } from 'react';
 import {
   Captions,
   Download,
+  Film,
   ImagePlus,
   Mic,
   Plus,
   Smile,
   Sparkles,
-  Stamp,
   Trash2,
-  Type
+  Type,
+  Zap
 } from 'lucide-react';
 import {
   CaptionSegment,
   FONT_FAMILIES,
   FontFamilyKey,
   ImageOverlay,
+  MotionGraphicItem,
+  MotionGraphicType,
   StickerOverlay,
   TextAnimationType,
   TextOverlay,
-  WatermarkConfig
+  VideoOverlayClip
 } from '../types/editor';
 import { buildSrtContent, formatTime } from '../utils/formatters';
 
@@ -27,20 +30,25 @@ interface TextAndCaptionsPanelProps {
   totalDurationSec: number;
   playheadSec: number;
   overlays: TextOverlay[];
+  videoOverlays: VideoOverlayClip[];
   imageOverlays: ImageOverlay[];
+  motionGraphics: MotionGraphicItem[];
   stickers: StickerOverlay[];
-  watermark: WatermarkConfig;
   captions: CaptionSegment[];
   burnCaptions: boolean;
   isGeneratingCaptions: boolean;
   onAddOverlay: (overlay: TextOverlay) => void;
   onRemoveOverlay: (id: string) => void;
+  onAddVideoOverlay: (ov: VideoOverlayClip) => void;
+  onUpdateVideoOverlay: (id: string, patch: Partial<VideoOverlayClip>) => void;
+  onRemoveVideoOverlay: (id: string) => void;
   onAddImageOverlay: (img: ImageOverlay) => void;
   onUpdateImageOverlay: (id: string, patch: Partial<ImageOverlay>) => void;
   onRemoveImageOverlay: (id: string) => void;
+  onAddMotionGraphic: (mg: MotionGraphicItem) => void;
+  onRemoveMotionGraphic: (id: string) => void;
   onAddSticker: (sticker: StickerOverlay) => void;
   onRemoveSticker: (id: string) => void;
-  onUpdateWatermark: (patch: Partial<WatermarkConfig>) => void;
   onGenerateAiCaptions: () => void;
   onUpdateCaption: (id: string, patch: Partial<CaptionSegment>) => void;
   onAddCaption: (caption: CaptionSegment) => void;
@@ -68,24 +76,37 @@ const TEXT_ANIMS: Array<{ id: TextAnimationType; label: string }> = [
   { id: 'none', label: 'Static' }
 ];
 
+const MOTION_PRESETS: Array<{ type: MotionGraphicType; label: string; color: string }> = [
+  { type: 'live_pulse', label: 'LIVE Pulse Badge', color: '#ef4444' },
+  { type: 'audio_spectrum', label: 'Audio Spectrum Bars', color: '#2ad4e8' },
+  { type: 'islamic_glow', label: 'Islamic Crescent Glow', color: '#d4af37' },
+  { type: 'subscribe_cta', label: 'Subscribe CTA Pill', color: '#ff3b30' },
+  { type: 'breaking_alert', label: 'Breaking Flash Bar', color: '#facc15' }
+];
+
 export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
   totalDurationSec,
   playheadSec,
   overlays,
+  videoOverlays,
   imageOverlays,
+  motionGraphics,
   stickers,
-  watermark,
   captions,
   burnCaptions,
   isGeneratingCaptions,
   onAddOverlay,
   onRemoveOverlay,
+  onAddVideoOverlay,
+  onUpdateVideoOverlay,
+  onRemoveVideoOverlay,
   onAddImageOverlay,
   onUpdateImageOverlay,
   onRemoveImageOverlay,
+  onAddMotionGraphic,
+  onRemoveMotionGraphic,
   onAddSticker,
   onRemoveSticker,
-  onUpdateWatermark,
   onGenerateAiCaptions,
   onUpdateCaption,
   onAddCaption,
@@ -93,6 +114,7 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
   onToggleBurnCaptions
 }) => {
   const pngInputRef = useRef<HTMLInputElement | null>(null);
+  const videoOverlayInputRef = useRef<HTMLInputElement | null>(null);
 
   const [textValue, setTextValue] = useState('');
   const [fontFamily, setFontFamily] = useState<FontFamilyKey>('urdu');
@@ -145,6 +167,54 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
       y: 0.45,
       scale: 0.34,
       opacity: 1
+    });
+  };
+
+  const handleUploadVideoOverlay = (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const probe = document.createElement('video');
+    probe.src = url;
+    probe.onloadedmetadata = () => {
+      const dur = Math.max(1, Number.isFinite(probe.duration) ? probe.duration : 5);
+      const start = Math.max(0, playheadSec);
+      const end = Math.min(Math.max(start + dur, 3), Math.max(5, totalDurationSec || dur));
+      onAddVideoOverlay({
+        id: crypto.randomUUID(),
+        name: file.name,
+        url,
+        durationSec: dur,
+        startSec: start,
+        endSec: end,
+        x: 0.72,
+        y: 0.36,
+        scale: 0.38,
+        opacity: 1,
+        muted: true,
+        chromaKey: {
+          enabled: false,
+          keyColor: 'green',
+          customHex: '#00b140',
+          similarity: 0.34,
+          smoothness: 0.08
+        }
+      });
+    };
+  };
+
+  const handleAddMotionPreset = (type: MotionGraphicType, label: string, accentColor: string) => {
+    const start = Math.max(0, playheadSec);
+    const end = Math.min(Math.max(start + 3.5, 3.5), Math.max(5, totalDurationSec || 8));
+    onAddMotionGraphic({
+      id: crypto.randomUUID(),
+      type,
+      label,
+      startSec: start,
+      endSec: end,
+      x: 0.5,
+      y: type === 'audio_spectrum' ? 0.72 : type === 'live_pulse' ? 0.25 : 0.65,
+      accentColor
     });
   };
 
@@ -240,14 +310,22 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
           e.target.value = '';
         }}
       />
+      <input
+        ref={videoOverlayInputRef}
+        type="file"
+        accept="video/*"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          handleUploadVideoOverlay(e.target.files);
+          e.target.value = '';
+        }}
+      />
 
-      {/* Drag & Drop Text Overlays (Urdu / Arabic / English + Stroke & Shadow) */}
+      {/* Drag & Drop Text Overlays */}
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Type size={17} style={{ color: 'var(--coral)' }} />
-            <h3 style={{ fontSize: 16 }}>Drag &amp; Drop Text (Urdu / Arabic / English)</h3>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Type size={17} style={{ color: 'var(--coral)' }} />
+          <h3 style={{ fontSize: 16 }}>Text Overlays &amp; Animations (Urdu / Arabic / English)</h3>
         </div>
 
         <div style={{ display: 'flex', gap: 8 }}>
@@ -266,38 +344,30 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
           </button>
         </div>
 
-        {/* Custom Fonts */}
-        <div>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Font Family</div>
-          <div className="scroll-row">
-            {(Object.keys(FONT_FAMILIES) as FontFamilyKey[]).map((fk) => (
-              <button
-                key={fk}
-                type="button"
-                className={`chip indigo ${fontFamily === fk ? 'active' : ''}`}
-                onClick={() => setFontFamily(fk)}
-              >
-                {FONT_FAMILIES[fk].label}
-              </button>
-            ))}
-          </div>
+        <div className="scroll-row">
+          {(Object.keys(FONT_FAMILIES) as FontFamilyKey[]).map((fk) => (
+            <button
+              key={fk}
+              type="button"
+              className={`chip indigo ${fontFamily === fk ? 'active' : ''}`}
+              onClick={() => setFontFamily(fk)}
+            >
+              {FONT_FAMILIES[fk].label}
+            </button>
+          ))}
         </div>
 
-        {/* Text Animation */}
-        <div>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Animation</div>
-          <div className="scroll-row">
-            {TEXT_ANIMS.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                className={`chip ${animation === a.id ? 'active' : ''}`}
-                onClick={() => setAnimation(a.id)}
-              >
-                {a.label}
-              </button>
-            ))}
-          </div>
+        <div className="scroll-row">
+          {TEXT_ANIMS.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              className={`chip ${animation === a.id ? 'active' : ''}`}
+              onClick={() => setAnimation(a.id)}
+            >
+              {a.label}
+            </button>
+          ))}
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -332,7 +402,6 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
           </div>
         </div>
 
-        {/* Color + Stroke + Shadow */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 2 }}>
@@ -385,7 +454,7 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
         </div>
 
         {overlays.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {overlays.map((ov) => (
               <div
                 key={ov.id}
@@ -403,7 +472,7 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
                     {ov.text}
                   </div>
                   <div className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    {formatTime(ov.startSec, true)}–{formatTime(ov.endSec, true)} · {FONT_FAMILIES[ov.fontFamily].label} · drag on preview
+                    {formatTime(ov.startSec, true)}–{formatTime(ov.endSec, true)} · {FONT_FAMILIES[ov.fontFamily].label}
                   </div>
                 </div>
                 <button
@@ -420,12 +489,167 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
         )}
       </div>
 
-      {/* PNG & Photo Overlays */}
+      {/* Video Overlays (PiP & Green Screen) */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Film size={17} style={{ color: 'var(--safe)' }} />
+            <h3 style={{ fontSize: 16 }}>Video Overlays (PiP &amp; Green Screen)</h3>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => videoOverlayInputRef.current?.click()}
+            style={{ minHeight: 36, padding: '6px 12px' }}
+          >
+            <Plus size={15} /> Add Video Layer
+          </button>
+        </div>
+
+        {videoOverlays.length === 0 ? (
+          <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+            Add B-roll or green-screen subscribe/effect videos on Track V2, drag anywhere, and enable Chroma Key.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {videoOverlays.map((vOv) => (
+              <div
+                key={vOv.id}
+                style={{
+                  background: 'var(--surface-2)',
+                  borderRadius: 12,
+                  padding: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>{vOv.name}</span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`chip ${vOv.chromaKey.enabled ? 'active' : ''}`}
+                      onClick={() =>
+                        onUpdateVideoOverlay(vOv.id, {
+                          chromaKey: { ...vOv.chromaKey, enabled: !vOv.chromaKey.enabled }
+                        })
+                      }
+                    >
+                      {vOv.chromaKey.enabled ? 'Green Screen On' : 'Chroma Off'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={() => onRemoveVideoOverlay(vOv.id)}
+                      style={{ padding: '6px 8px', minHeight: 32 }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Scale ({Math.round(vOv.scale * 100)}%)
+                    </div>
+                    <input
+                      type="range"
+                      min={0.15}
+                      max={0.95}
+                      step={0.02}
+                      value={vOv.scale}
+                      onChange={(e) => onUpdateVideoOverlay(vOv.id, { scale: parseFloat(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Start ({formatTime(vOv.startSec, true)})
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(0.5, (totalDurationSec || 10) - 0.5)}
+                      step={0.1}
+                      value={vOv.startSec}
+                      onChange={(e) => {
+                        const s = parseFloat(e.target.value);
+                        onUpdateVideoOverlay(vOv.id, {
+                          startSec: s,
+                          endSec: Math.max(s + 1, vOv.endSec)
+                        });
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Motion Graphics Library */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Zap size={17} style={{ color: 'var(--indigo)' }} />
+          <h3 style={{ fontSize: 16 }}>Motion Graphics Library</h3>
+        </div>
+        <div className="scroll-row">
+          {MOTION_PRESETS.map((mp) => (
+            <button
+              key={mp.type}
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => handleAddMotionPreset(mp.type, mp.label, mp.color)}
+              style={{ minHeight: 38, padding: '6px 12px', fontSize: 12 }}
+            >
+              <Plus size={14} style={{ color: mp.color }} />
+              {mp.label}
+            </button>
+          ))}
+        </div>
+
+        {motionGraphics.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {motionGraphics.map((mg) => (
+              <div
+                key={mg.id}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '6px 10px',
+                  borderRadius: 10,
+                  background: 'var(--surface-2)'
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 600 }}>{mg.label}</div>
+                  <div className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {formatTime(mg.startSec, true)} – {formatTime(mg.endSec, true)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => onRemoveMotionGraphic(mg.id)}
+                  style={{ padding: '6px 8px', minHeight: 32 }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* PNG & Topic Visual Overlays */}
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <ImagePlus size={17} style={{ color: 'var(--cyan)' }} />
-            <h3 style={{ fontSize: 16 }}>PNG &amp; Photo Overlays</h3>
+            <h3 style={{ fontSize: 16 }}>PNG &amp; Topic Visual Overlays ({imageOverlays.length})</h3>
           </div>
           <button
             type="button"
@@ -434,13 +658,13 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
             style={{ minHeight: 36, padding: '6px 12px' }}
           >
             <Plus size={15} />
-            Upload PNG / Photo
+            Upload PNG
           </button>
         </div>
 
         {imageOverlays.length === 0 ? (
           <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-            Add channel logos, transparent PNG badges, mosque/crescent graphics, or photo overlays and drag them anywhere on the reel.
+            Upload PNG graphics or let AI auto-place topic visuals onto Track V2.
           </p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -505,70 +729,12 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
         )}
       </div>
 
-      {/* Channel Watermark */}
-      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Stamp size={17} style={{ color: 'var(--safe)' }} />
-            <h3 style={{ fontSize: 16 }}>Channel Watermark</h3>
-          </div>
-          <button
-            type="button"
-            className={`chip ${watermark.enabled ? 'active' : ''}`}
-            onClick={() => onUpdateWatermark({ enabled: !watermark.enabled })}
-          >
-            {watermark.enabled ? 'Visible' : 'Off'}
-          </button>
-        </div>
-
-        {watermark.enabled && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <input
-              type="text"
-              className="input-field"
-              placeholder="@YourChannelName"
-              value={watermark.text}
-              onChange={(e) => onUpdateWatermark({ text: e.target.value })}
-              dir="auto"
-            />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Opacity ({Math.round(watermark.opacity * 100)}%)
-                </div>
-                <input
-                  type="range"
-                  min={0.15}
-                  max={1}
-                  step={0.05}
-                  value={watermark.opacity}
-                  onChange={(e) => onUpdateWatermark({ opacity: parseFloat(e.target.value) })}
-                />
-              </div>
-              <div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Size ({watermark.fontSize}px)
-                </div>
-                <input
-                  type="range"
-                  min={14}
-                  max={36}
-                  step={1}
-                  value={watermark.fontSize}
-                  onChange={(e) => onUpdateWatermark({ fontSize: parseInt(e.target.value, 10) })}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* Stickers Library */}
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Smile size={17} style={{ color: 'var(--amber)' }} />
-            <h3 style={{ fontSize: 16 }}>Islamic &amp; News Stickers</h3>
+            <h3 style={{ fontSize: 16 }}>Stickers</h3>
           </div>
           <button
             type="button"
@@ -586,9 +752,9 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
               type="button"
               className="btn btn-ghost"
               onClick={() => handleQuickSticker(st.emoji, st.label)}
-              style={{ minHeight: 42, padding: '6px 12px' }}
+              style={{ minHeight: 40, padding: '6px 12px' }}
             >
-              <span style={{ fontSize: 18 }}>{st.emoji}</span>
+              <span style={{ fontSize: 17 }}>{st.emoji}</span>
               <span style={{ fontSize: 12 }}>{st.label}</span>
             </button>
           ))}
@@ -609,19 +775,16 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 18 }}>{st.emoji}</span>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>{st.label}</div>
-                    <div className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      {formatTime(st.startSec, true)} – {formatTime(st.endSec, true)} · drag on preview
-                    </div>
+                  <span style={{ fontSize: 17 }}>{st.emoji}</span>
+                  <div className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {st.label} ({formatTime(st.startSec, true)} – {formatTime(st.endSec, true)})
                   </div>
                 </div>
                 <button
                   type="button"
                   className="btn btn-danger"
                   onClick={() => onRemoveSticker(st.id)}
-                  style={{ padding: '6px 8px', minHeight: 34 }}
+                  style={{ padding: '6px 8px', minHeight: 32 }}
                 >
                   <Trash2 size={14} />
                 </button>
@@ -631,12 +794,12 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
         )}
       </div>
 
-      {/* AI Captions */}
+      {/* AI Subtitles & Urdu Captions */}
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Captions size={17} style={{ color: 'var(--indigo)' }} />
-            <h3 style={{ fontSize: 16 }}>AI Subtitles &amp; Synced Captions</h3>
+            <h3 style={{ fontSize: 16 }}>AI Subtitles &amp; Urdu Captions</h3>
           </div>
           <button
             type="button"
@@ -686,32 +849,46 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
                 key={cap.id}
                 style={{
                   display: 'flex',
-                  gap: 8,
-                  alignItems: 'center',
+                  flexDirection: 'column',
+                  gap: 6,
                   background: 'var(--surface-2)',
                   padding: 8,
                   borderRadius: 10
                 }}
               >
-                <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                  {formatTime(cap.startSec, true)}
-                </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {formatTime(cap.startSec, true)} – {formatTime(cap.endSec, true)}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={() => onRemoveCaption(cap.id)}
+                    style={{ padding: '4px 8px', minHeight: 28 }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
                 <input
                   type="text"
                   className="input-field"
+                  placeholder="English / Primary caption..."
                   value={cap.text}
                   dir="auto"
                   onChange={(e) => onUpdateCaption(cap.id, { text: e.target.value })}
-                  style={{ minHeight: 36, padding: '6px 10px' }}
+                  style={{ minHeight: 34, padding: '5px 10px' }}
                 />
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={() => onRemoveCaption(cap.id)}
-                  style={{ padding: '6px 8px', minHeight: 34 }}
-                >
-                  <Trash2 size={14} />
-                </button>
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="Urdu / Arabic caption line (shown when set)..."
+                  value={cap.urduText || ''}
+                  dir="rtl"
+                  onChange={(e) =>
+                    onUpdateCaption(cap.id, { urduText: e.target.value || undefined })
+                  }
+                  style={{ minHeight: 34, padding: '5px 10px' }}
+                />
               </div>
             ))}
           </div>

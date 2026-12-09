@@ -3,10 +3,12 @@ import { Move, Pause, Play, Scissors, SkipBack, Volume2, VolumeX } from 'lucide-
 import { playSfxNow } from '../engine/audioEngine';
 import {
   drawEnhancedFrame,
-  drawHeadlineBanners,
-  drawImageOverlaysAndWatermark,
+  drawFrameSystem,
+  drawImageOverlays,
+  drawMotionGraphics,
   drawOverlaysCaptionsAndBar,
-  drawTemplateBackground
+  drawTemplateBackground,
+  drawVideoOverlays
 } from '../engine/canvasRenderer';
 import {
   AiEnhancementSettings,
@@ -14,8 +16,10 @@ import {
   CaptionSegment,
   EditorStyleMode,
   EnergyPoint,
-  HeadlineBannerConfig,
+  ExportQuality,
+  FrameSystemConfig,
   ImageOverlay,
+  MotionGraphicItem,
   MusicTrack,
   PLATFORM_SPECS,
   SfxEvent,
@@ -24,25 +28,25 @@ import {
   TargetPlatform,
   TextOverlay,
   VideoClip,
-  WatermarkConfig
+  VideoOverlayClip
 } from '../types/editor';
 import { formatTime, getEffectiveClipDuration } from '../utils/formatters';
 
 interface VideoPreviewStageProps {
   clips: VideoClip[];
   platform: TargetPlatform;
+  quality: ExportQuality;
   styleMode: EditorStyleMode;
   activeVersionName?: string;
   cropToFill: boolean;
-  highQuality: boolean;
   enhancements: AiEnhancementSettings;
   background: BackgroundConfig;
-  topBanner: HeadlineBannerConfig;
-  bottomBanner: HeadlineBannerConfig;
+  frame: FrameSystemConfig;
   overlays: TextOverlay[];
+  videoOverlays: VideoOverlayClip[];
   imageOverlays: ImageOverlay[];
+  motionGraphics: MotionGraphicItem[];
   stickers: StickerOverlay[];
-  watermark: WatermarkConfig;
   captions: CaptionSegment[];
   burnCaptions: boolean;
   sfxEvents: SfxEvent[];
@@ -52,8 +56,10 @@ interface VideoPreviewStageProps {
   selectedOverlayId: string | null;
   onSelectOverlay: (id: string | null) => void;
   onMoveTextOverlay: (id: string, x: number, y: number) => void;
+  onMoveVideoOverlay: (id: string, x: number, y: number) => void;
   onMoveImageOverlay: (id: string, x: number, y: number) => void;
   onMoveSticker: (id: string, x: number, y: number) => void;
+  onMoveLogo: (x: number, y: number) => void;
   onMoveWatermark: (x: number, y: number) => void;
   onPlayheadChange: (sec: number) => void;
   onSplitAtPlayhead: () => void;
@@ -61,25 +67,27 @@ interface VideoPreviewStageProps {
 
 type DragTarget =
   | { kind: 'text'; id: string }
+  | { kind: 'videoOverlay'; id: string }
   | { kind: 'image'; id: string }
   | { kind: 'sticker'; id: string }
+  | { kind: 'logo' }
   | { kind: 'watermark' };
 
 export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   clips,
   platform,
+  quality,
   styleMode,
   activeVersionName,
   cropToFill,
-  highQuality,
   enhancements,
   background,
-  topBanner,
-  bottomBanner,
+  frame,
   overlays,
+  videoOverlays,
   imageOverlays,
+  motionGraphics,
   stickers,
-  watermark,
   captions,
   burnCaptions,
   sfxEvents,
@@ -89,8 +97,10 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   selectedOverlayId,
   onSelectOverlay,
   onMoveTextOverlay,
+  onMoveVideoOverlay,
   onMoveImageOverlay,
   onMoveSticker,
+  onMoveLogo,
   onMoveWatermark,
   onPlayheadChange,
   onSplitAtPlayhead
@@ -102,9 +112,9 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   const playedSfxIdsRef = useRef<Set<string>>(new Set());
   const prevPlayheadRef = useRef<number>(0);
 
-  // Cached HTMLImageElements for background image & PNG overlays
   const bgImageElRef = useRef<HTMLImageElement | null>(null);
   const imageMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const videoOverlayElMapRef = useRef<Map<string, HTMLVideoElement>>(new Map());
   const dragTargetRef = useRef<DragTarget | null>(null);
   const didDragMoveRef = useRef(false);
 
@@ -119,7 +129,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
     [clips]
   );
 
-  // Preload custom background image when URL changes
+  // Preload custom background image
   useEffect(() => {
     if (!background.imageUrl) {
       bgImageElRef.current = null;
@@ -133,19 +143,80 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
     };
   }, [background.imageUrl]);
 
-  // Preload uploaded PNG / photo overlays
+  // Preload all PNG / photo assets (imageOverlays, custom frame PNG, logo, side overlays)
   useEffect(() => {
-    for (const ov of imageOverlays) {
-      if (!imageMapRef.current.has(ov.url)) {
+    const urls = [
+      ...imageOverlays.map((ov) => ov.url),
+      frame.customFrameUrl,
+      frame.logoArea.imageUrl,
+      frame.leftOverlay.imageUrl,
+      frame.rightOverlay.imageUrl
+    ].filter((u): u is string => Boolean(u));
+
+    for (const url of urls) {
+      if (!imageMapRef.current.has(url)) {
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        img.src = ov.url;
-        imageMapRef.current.set(ov.url, img);
+        img.src = url;
+        imageMapRef.current.set(url, img);
       }
     }
-  }, [imageOverlays]);
+  }, [
+    imageOverlays,
+    frame.customFrameUrl,
+    frame.logoArea.imageUrl,
+    frame.leftOverlay.imageUrl,
+    frame.rightOverlay.imageUrl
+  ]);
 
-  // Map global playhead time -> active clip + local offset
+  // Maintain secondary <video> element pool for PiP / Green Screen Video Overlays
+  useEffect(() => {
+    const map = videoOverlayElMapRef.current;
+    const activeIds = new Set(videoOverlays.map((v) => v.id));
+
+    for (const [id, el] of map.entries()) {
+      if (!activeIds.has(id)) {
+        el.pause();
+        el.removeAttribute('src');
+        map.delete(id);
+      }
+    }
+
+    for (const vOv of videoOverlays) {
+      if (!map.has(vOv.id)) {
+        const el = document.createElement('video');
+        el.src = vOv.url;
+        el.playsInline = true;
+        el.loop = true;
+        el.muted = true;
+        el.load();
+        map.set(vOv.id, el);
+      }
+    }
+  }, [videoOverlays]);
+
+  // Sync secondary overlay video elements with playback & playhead
+  useEffect(() => {
+    const map = videoOverlayElMapRef.current;
+    for (const vOv of videoOverlays) {
+      const el = map.get(vOv.id);
+      if (!el) continue;
+      el.muted = previewMuted || vOv.muted;
+      const inWindow = playheadSec >= vOv.startSec && playheadSec <= vOv.endSec;
+      if (isPlaying && inWindow) {
+        if (el.paused) el.play().catch(() => undefined);
+      } else {
+        if (!el.paused) el.pause();
+        if (inWindow && vOv.durationSec > 0 && el.readyState >= 1) {
+          const targetT = (playheadSec - vOv.startSec) % vOv.durationSec;
+          if (Math.abs(el.currentTime - targetT) > 0.12) {
+            el.currentTime = Math.max(0, targetT);
+          }
+        }
+      }
+    }
+  }, [videoOverlays, isPlaying, playheadSec, previewMuted]);
+
   const activeSegment = useMemo(() => {
     let cursor = 0;
     for (let i = 0; i < clips.length; i++) {
@@ -237,7 +308,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
     }
   }, [music, isPlaying, previewMuted]);
 
-  // Render Canvas loop
+  // Render Canvas Loop
   useEffect(() => {
     let rafId = 0;
     let lastTimestamp = performance.now();
@@ -271,17 +342,20 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
             );
           }
 
-          drawHeadlineBanners(ctx, cw, ch, playheadSec, topBanner, bottomBanner);
-
-          drawImageOverlaysAndWatermark(
+          drawVideoOverlays(
             ctx,
             cw,
             ch,
             playheadSec,
-            imageOverlays,
-            imageMapRef.current,
-            watermark
+            videoOverlays,
+            videoOverlayElMapRef.current
           );
+
+          drawImageOverlays(ctx, cw, ch, playheadSec, imageOverlays, imageMapRef.current);
+
+          drawFrameSystem(ctx, cw, ch, playheadSec, frame, imageMapRef.current);
+
+          drawMotionGraphics(ctx, cw, ch, playheadSec, motionGraphics);
 
           drawOverlaysCaptionsAndBar(
             ctx,
@@ -294,7 +368,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
             captions,
             burnCaptions,
             enhancements.viralProgressBar,
-            bottomBanner.enabled,
+            frame.bottomBanner.enabled,
             selectedOverlayId
           );
         }
@@ -319,21 +393,21 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   }, [
     activeSegment,
     background,
-    bottomBanner,
     burnCaptions,
     captions,
     cropToFill,
     enhancements,
+    frame,
     imageOverlays,
     isPlaying,
+    motionGraphics,
     onPlayheadChange,
     overlays,
     playheadSec,
     selectedOverlayId,
     stickers,
-    topBanner,
     totalDuration,
-    watermark
+    videoOverlays
   ]);
 
   useEffect(() => {
@@ -351,7 +425,6 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
     }
   }, [isPlaying, activeSegment]);
 
-  // Interactive Pointer Drag & Drop on Canvas for Text, PNGs, Stickers & Watermark
   const getNormalizedPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = Math.max(0.04, Math.min(0.96, (e.clientX - rect.left) / Math.max(1, rect.width)));
@@ -363,7 +436,6 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
     const { nx, ny } = getNormalizedPointer(e);
     didDragMoveRef.current = false;
 
-    // Hit test visible text overlays first
     for (let i = overlays.length - 1; i >= 0; i--) {
       const ov = overlays[i];
       if (playheadSec < ov.startSec || playheadSec > ov.endSec) continue;
@@ -375,7 +447,6 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       }
     }
 
-    // Hit test visible PNG / photo overlays
     for (let i = imageOverlays.length - 1; i >= 0; i--) {
       const img = imageOverlays[i];
       if (playheadSec < img.startSec || playheadSec > img.endSec) continue;
@@ -386,7 +457,16 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       }
     }
 
-    // Hit test visible stickers
+    for (let i = videoOverlays.length - 1; i >= 0; i--) {
+      const vOv = videoOverlays[i];
+      if (playheadSec < vOv.startSec || playheadSec > vOv.endSec) continue;
+      if (Math.abs(nx - vOv.x) < Math.max(0.12, vOv.scale * 0.55) && Math.abs(ny - vOv.y) < 0.14) {
+        dragTargetRef.current = { kind: 'videoOverlay', id: vOv.id };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+
     for (let i = stickers.length - 1; i >= 0; i--) {
       const st = stickers[i];
       if (playheadSec < st.startSec || playheadSec > st.endSec) continue;
@@ -397,8 +477,21 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       }
     }
 
-    // Hit test watermark
-    if (watermark.enabled && Math.abs(nx - watermark.x) < 0.18 && Math.abs(ny - watermark.y) < 0.07) {
+    if (
+      frame.logoArea.enabled &&
+      Math.abs(nx - frame.logoArea.x) < 0.12 &&
+      Math.abs(ny - frame.logoArea.y) < 0.08
+    ) {
+      dragTargetRef.current = { kind: 'logo' };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    if (
+      frame.watermark.enabled &&
+      Math.abs(nx - frame.watermark.x) < 0.18 &&
+      Math.abs(ny - frame.watermark.y) < 0.07
+    ) {
       dragTargetRef.current = { kind: 'watermark' };
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
@@ -415,10 +508,14 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
 
     if (target.kind === 'text') {
       onMoveTextOverlay(target.id, nx, ny);
+    } else if (target.kind === 'videoOverlay') {
+      onMoveVideoOverlay(target.id, nx, ny);
     } else if (target.kind === 'image') {
       onMoveImageOverlay(target.id, nx, ny);
     } else if (target.kind === 'sticker') {
       onMoveSticker(target.id, nx, ny);
+    } else if (target.kind === 'logo') {
+      onMoveLogo(nx, ny);
     } else if (target.kind === 'watermark') {
       onMoveWatermark(nx, ny);
     }
@@ -437,6 +534,12 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
 
   const previewW = platform === 'youtube' ? 640 : 420;
   const previewH = Math.round(previewW / spec.aspectRatio);
+  const resLabel =
+    quality === '4k'
+      ? `${spec.width4k}×${spec.height4k}`
+      : quality === 'fhd'
+      ? `${spec.widthFhd}×${spec.heightFhd}`
+      : `${spec.widthHd}×${spec.heightHd}`;
 
   return (
     <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -453,9 +556,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
               {activeVersionName}
             </span>
           )}
-          <span className="badge">
-            {highQuality ? `${spec.widthHd}×${spec.heightHd}` : `${spec.widthFast}×${spec.heightFast}`}
-          </span>
+          <span className="badge">{resLabel}</span>
         </div>
         <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
           {formatTime(playheadSec, true)} / {formatTime(totalDuration, true)}
@@ -508,17 +609,22 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
           <audio ref={musicAudioRef} loop style={{ display: 'none' }} />
         </div>
 
-        {(overlays.length > 0 || imageOverlays.length > 0 || stickers.length > 0 || watermark.enabled) && (
+        {(overlays.length > 0 ||
+          imageOverlays.length > 0 ||
+          videoOverlays.length > 0 ||
+          stickers.length > 0 ||
+          frame.logoArea.enabled ||
+          frame.watermark.enabled) && (
           <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
             <Move size={12} style={{ color: 'var(--cyan)' }} />
-            Drag text, PNGs, stickers, or watermark directly on the preview
+            Drag text, video overlays, PNGs, logo, stickers, or watermark directly on canvas
           </div>
         )}
       </div>
 
       {/* Energy / Highlight Strip */}
       {energyCurve.length > 0 && totalDuration > 0 && (
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 26, padding: '2px 4px', background: 'var(--surface-2)', borderRadius: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 24, padding: '2px 4px', background: 'var(--surface-2)', borderRadius: 8 }}>
           {energyCurve.map((pt, idx) => (
             <button
               key={idx}
