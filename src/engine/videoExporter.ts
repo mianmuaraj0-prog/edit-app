@@ -1,18 +1,28 @@
 import {
   AiEnhancementSettings,
+  BackgroundConfig,
   CaptionSegment,
   ExportResult,
+  HeadlineBannerConfig,
+  ImageOverlay,
   MusicTrack,
   PLATFORM_SPECS,
   SfxEvent,
   StickerOverlay,
   TargetPlatform,
   TextOverlay,
-  VideoClip
+  VideoClip,
+  WatermarkConfig
 } from '../types/editor';
 import { getEffectiveClipDuration } from '../utils/formatters';
 import { connectVoiceCleanupChain, playSfxNow } from './audioEngine';
-import { drawEnhancedFrame, drawOverlaysCaptionsAndBar } from './canvasRenderer';
+import {
+  drawEnhancedFrame,
+  drawHeadlineBanners,
+  drawImageOverlaysAndWatermark,
+  drawOverlaysCaptionsAndBar,
+  drawTemplateBackground
+} from './canvasRenderer';
 
 export interface ExportOptions {
   clips: VideoClip[];
@@ -20,14 +30,29 @@ export interface ExportOptions {
   highQuality: boolean;
   cropToFill: boolean;
   enhancements: AiEnhancementSettings;
+  background: BackgroundConfig;
+  topBanner: HeadlineBannerConfig;
+  bottomBanner: HeadlineBannerConfig;
   overlays: TextOverlay[];
+  imageOverlays: ImageOverlay[];
   stickers: StickerOverlay[];
+  watermark: WatermarkConfig;
   captions: CaptionSegment[];
   burnCaptions: boolean;
   sfxEvents: SfxEvent[];
   music: MusicTrack | null;
   onProgress: (percent: number, stage: string) => void;
   signal: AbortSignal;
+}
+
+function loadImageElement(url: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
 }
 
 export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportResult> {
@@ -37,8 +62,13 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
     highQuality,
     cropToFill,
     enhancements,
+    background,
+    topBanner,
+    bottomBanner,
     overlays,
+    imageOverlays,
     stickers,
+    watermark,
     captions,
     burnCaptions,
     sfxEvents,
@@ -64,6 +94,16 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
   canvas.height = renderH;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D is unavailable in this browser.');
+
+  // Preload background image & PNG overlays
+  const bgImageEl = background.imageUrl ? await loadImageElement(background.imageUrl) : null;
+  const imageMap = new Map<string, HTMLImageElement>();
+  await Promise.all(
+    imageOverlays.map(async (ov) => {
+      const loaded = await loadImageElement(ov.url);
+      if (loaded) imageMap.set(ov.url, loaded);
+    })
+  );
 
   const totalDurationSec = clips.reduce(
     (sum, c) => sum + getEffectiveClipDuration(c.trimStart, c.trimEnd, c.speed),
@@ -106,7 +146,7 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
 
   const recorder = new MediaRecorder(combinedStream, {
     mimeType,
-    videoBitsPerSecond: highQuality ? 5_200_000 : 2_800_000
+    videoBitsPerSecond: highQuality ? 5_400_000 : 2_800_000
   });
 
   const chunks: BlobPart[] = [];
@@ -186,7 +226,6 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
           const localElapsed = Math.max(0, (currentPos - clip.trimStart) / clip.speed);
           const globalTime = elapsedGlobal + localElapsed;
 
-          // Trigger SFX events synced to globalTime
           for (const sfx of sfxEvents) {
             if (!triggeredSfx.has(sfx.id) && globalTime >= sfx.atSec) {
               triggeredSfx.add(sfx.id);
@@ -194,8 +233,7 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
             }
           }
 
-          ctx.fillStyle = '#000000';
-          ctx.fillRect(0, 0, renderW, renderH);
+          drawTemplateBackground(ctx, videoEl, renderW, renderH, background, bgImageEl);
 
           drawEnhancedFrame(
             ctx,
@@ -207,7 +245,20 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
             enhancements,
             localElapsed,
             clipEffectiveDur,
-            globalTime
+            globalTime,
+            background
+          );
+
+          drawHeadlineBanners(ctx, renderW, renderH, globalTime, topBanner, bottomBanner);
+
+          drawImageOverlaysAndWatermark(
+            ctx,
+            renderW,
+            renderH,
+            globalTime,
+            imageOverlays,
+            imageMap,
+            watermark
           );
 
           drawOverlaysCaptionsAndBar(
@@ -220,7 +271,8 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
             stickers,
             captions,
             burnCaptions,
-            enhancements.viralProgressBar
+            enhancements.viralProgressBar,
+            bottomBanner.enabled
           );
 
           const pct = Math.min(99, Math.round((globalTime / Math.max(0.1, totalDurationSec)) * 100));

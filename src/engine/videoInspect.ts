@@ -1,5 +1,6 @@
-import { EnergyPoint, VideoClip } from '../types/editor';
+import { EnergyPoint, HeadlineBannerConfig, SceneSegment, VideoClip } from '../types/editor';
 import { analyzeFileAudioEnergy } from './audioEngine';
+import { hasRtlChars } from './canvasRenderer';
 
 export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
   const url = URL.createObjectURL(file);
@@ -73,8 +74,8 @@ export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
 }
 
 /**
- * Real frame luminance & skin/subject salience detector:
- * Computes automatic brightness/contrast/saturation corrections AND subject (face) focal anchor.
+ * Real frame luminance & skin/speaker salience detector:
+ * Computes automatic brightness/contrast/saturation corrections AND speaker focal anchor.
  */
 export async function analyzeFrameColorAndFocus(clip: VideoClip): Promise<{
   focusX: number;
@@ -130,7 +131,7 @@ export async function analyzeFrameColorAndFocus(clip: VideoClip): Promise<{
         lumSum += lum;
         lumSqSum += lum * lum;
 
-        // Skin-tone / warm subject salience heuristic (biased slightly upper-center for faces)
+        // Skin-tone / speaker face salience weighting
         const isSkin = r > 90 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 12;
         const weight = isSkin ? 3.2 : lum > 95 ? 0.5 : 0.15;
         skinWeightSum += weight;
@@ -143,10 +144,8 @@ export async function analyzeFrameColorAndFocus(clip: VideoClip): Promise<{
     const avgLum = lumSum / totalPx;
     const stdLum = Math.sqrt(Math.max(0, lumSqSum / totalPx - avgLum * avgLum));
 
-    const brightnessBoost =
-      avgLum < 85 ? 1.14 : avgLum > 185 ? 0.94 : 1.03;
-    const contrastBoost =
-      stdLum < 42 ? 1.16 : stdLum > 75 ? 0.98 : 1.06;
+    const brightnessBoost = avgLum < 85 ? 1.14 : avgLum > 185 ? 0.94 : 1.03;
+    const contrastBoost = stdLum < 42 ? 1.16 : stdLum > 75 ? 0.98 : 1.06;
     const saturationBoost = 1.08;
 
     const focusX = skinWeightSum > 0 ? Math.max(0.25, Math.min(0.75, weightedX / skinWeightSum)) : 0.5;
@@ -168,7 +167,9 @@ export async function generateAutoThumbnail(
   clip: VideoClip,
   title: string,
   accentColor: string,
-  badgeText: string
+  badgeText: string,
+  urduHeadline?: string,
+  bannerStyle?: HeadlineBannerConfig
 ): Promise<string | null> {
   try {
     const video = document.createElement('video');
@@ -187,7 +188,10 @@ export async function generateAutoThumbnail(
         clearTimeout(t);
         resolve();
       };
-      video.currentTime = Math.min(clip.durationSec - 0.05, clip.trimStart + (clip.trimEnd - clip.trimStart) * 0.45);
+      video.currentTime = Math.min(
+        clip.durationSec - 0.05,
+        clip.trimStart + (clip.trimEnd - clip.trimStart) * 0.45
+      );
     });
 
     const cw = 960;
@@ -203,32 +207,46 @@ export async function generateAutoThumbnail(
     const scale = Math.max(cw / vw, ch / vh);
     const dw = vw * scale;
     const dh = vh * scale;
-    ctx.filter = 'contrast(1.14) saturate(1.22)';
+    ctx.filter = 'contrast(1.16) saturate(1.22)';
     ctx.drawImage(video, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
     ctx.filter = 'none';
 
-    // Gradient overlay
+    // Template-styled gradient overlay
     const grad = ctx.createLinearGradient(0, 0, 0, ch);
-    grad.addColorStop(0, 'rgba(11,13,18,0.18)');
-    grad.addColorStop(1, 'rgba(11,13,18,0.92)');
+    grad.addColorStop(0, 'rgba(11,13,18,0.22)');
+    grad.addColorStop(1, 'rgba(11,13,18,0.94)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, cw, ch);
 
-    // Style badge
-    ctx.fillStyle = accentColor;
+    // Top-right badge pill
+    const badgeCol = bannerStyle?.accentColor || accentColor;
+    ctx.fillStyle = badgeCol;
     ctx.beginPath();
-    ctx.roundRect(40, ch - 165, 190, 38, 99);
+    ctx.roundRect(40, ch - 195, 230, 38, 99);
     ctx.fill();
-    ctx.fillStyle = '#0b0d12';
+    ctx.fillStyle = '#090b10';
     ctx.font = '700 18px "Space Grotesk", sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.fillText(badgeText.toUpperCase(), 58, ch - 146);
+    ctx.fillText(badgeText.toUpperCase().slice(0, 22), 58, ch - 176);
 
-    // Bold title
+    // Urdu / Arabic headline strap if available
+    if (urduHeadline) {
+      const rtl = hasRtlChars(urduHeadline);
+      ctx.save();
+      ctx.fillStyle = bannerStyle?.textColor || '#fde68a';
+      ctx.font = `700 32px ${rtl ? '"Noto Nastaliq Urdu", "Amiri", serif' : '"Space Grotesk", sans-serif'}`;
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      ctx.textAlign = rtl ? 'right' : 'left';
+      ctx.shadowColor = 'rgba(0,0,0,0.9)';
+      ctx.shadowBlur = 10;
+      ctx.fillText(urduHeadline.slice(0, 44), rtl ? cw - 40 : 40, ch - 122);
+      ctx.restore();
+    }
+
+    // Bold English headline
     ctx.fillStyle = '#ffffff';
-    ctx.font = '700 44px "Space Grotesk", sans-serif';
-    const cleanTitle = title.slice(0, 38);
-    ctx.fillText(cleanTitle, 40, ch - 82);
+    ctx.font = '700 38px "Space Grotesk", sans-serif';
+    ctx.fillText(title.slice(0, 42), 40, ch - 58);
 
     return canvas.toDataURL('image/jpeg', 0.88);
   } catch {
@@ -340,4 +358,46 @@ export async function analyzeClipMotionAndAudio(
   }
 
   return points;
+}
+
+/**
+ * AI Scene Detection: finds visual/audio scene transition points across clips.
+ */
+export function detectScenesFromEnergy(
+  clips: VideoClip[],
+  energyCurve: EnergyPoint[]
+): SceneSegment[] {
+  const scenes: SceneSegment[] = [];
+  if (clips.length === 0) return scenes;
+
+  scenes.push({
+    id: crypto.randomUUID(),
+    clipName: clips[0].name,
+    timeSec: 0,
+    intensity: energyCurve[0]?.combinedScore ?? 65,
+    description: 'Opening hook & speaker intro'
+  });
+
+  for (let i = 1; i < energyCurve.length; i++) {
+    const prev = energyCurve[i - 1];
+    const curr = energyCurve[i];
+    const delta = Math.abs(curr.motionScore - prev.motionScore);
+    if (delta >= 22 || curr.combinedScore >= 72) {
+      const last = scenes[scenes.length - 1];
+      if (!last || curr.timeSec - last.timeSec >= 2.0) {
+        scenes.push({
+          id: crypto.randomUUID(),
+          clipName: clips[0].name,
+          timeSec: Number(curr.timeSec.toFixed(1)),
+          intensity: curr.combinedScore,
+          description:
+            delta >= 22
+              ? `Scene shift (${delta}% visual change)`
+              : `Key speech/action peak (${curr.combinedScore}%)`
+        });
+      }
+    }
+  }
+
+  return scenes.slice(0, 8);
 }

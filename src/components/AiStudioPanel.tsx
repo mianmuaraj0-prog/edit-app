@@ -4,7 +4,9 @@ import {
   Check,
   Copy,
   Download,
+  Film,
   Flame,
+  Languages,
   Layers,
   ShieldCheck,
   Sparkles,
@@ -16,9 +18,12 @@ import {
   AiEnhancementSettings,
   CopyrightCheckReport,
   EditorStyleMode,
+  HeadlineLanguage,
   HighlightSegment,
   ParticleEffectType,
   PLATFORM_SPECS,
+  REEL_TEMPLATES,
+  ReelTemplateId,
   ReelVersion,
   STYLE_MODES,
   TargetPlatform,
@@ -29,6 +34,8 @@ import { formatTime } from '../utils/formatters';
 interface AiStudioPanelProps {
   clipCount: number;
   platform: TargetPlatform;
+  selectedTemplateId: ReelTemplateId;
+  headlineLanguage: HeadlineLanguage;
   highQuality: boolean;
   cropToFill: boolean;
   styleMode: EditorStyleMode;
@@ -42,6 +49,8 @@ interface AiStudioPanelProps {
   highlights: HighlightSegment[];
   copyrightReport: CopyrightCheckReport | null;
   onSelectPlatform: (p: TargetPlatform) => void;
+  onSelectTemplate: (id: ReelTemplateId) => void;
+  onSelectLanguage: (lang: HeadlineLanguage) => void;
   onToggleQuality: () => void;
   onToggleCropToFill: () => void;
   onSelectStyleMode: (s: EditorStyleMode) => void;
@@ -63,16 +72,25 @@ const ZOOM_OPTIONS: Array<{ id: ZoomEffectType; label: string }> = [
 
 const PARTICLE_OPTIONS: Array<{ id: ParticleEffectType; label: string }> = [
   { id: 'none', label: 'None' },
-  { id: 'sparkles', label: 'Sparkles' },
-  { id: 'confetti', label: 'Confetti' },
-  { id: 'embers', label: 'Cinema Embers' },
   { id: 'crescentGlow', label: 'Crescent Glow' },
+  { id: 'sparkles', label: 'Sparkles' },
+  { id: 'embers', label: 'Cinema Embers' },
+  { id: 'confetti', label: 'Confetti' },
   { id: 'speedLines', label: 'Speed Lines' }
+];
+
+const LANGUAGE_OPTIONS: Array<{ id: HeadlineLanguage; label: string }> = [
+  { id: 'bilingual', label: 'Urdu + English' },
+  { id: 'urdu', label: 'Urdu Only' },
+  { id: 'arabic', label: 'Arabic' },
+  { id: 'english', label: 'English' }
 ];
 
 export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   clipCount,
   platform,
+  selectedTemplateId,
+  headlineLanguage,
   highQuality,
   cropToFill,
   styleMode,
@@ -86,6 +104,8 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   highlights,
   copyrightReport,
   onSelectPlatform,
+  onSelectTemplate,
+  onSelectLanguage,
   onToggleQuality,
   onToggleCropToFill,
   onSelectStyleMode,
@@ -98,20 +118,23 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   onMuteFlaggedAudio
 }) => {
   const [copiedMeta, setCopiedMeta] = useState(false);
+  const [copiedTitleIdx, setCopiedTitleIdx] = useState<number | null>(null);
 
   const handleCopyMeta = () => {
     if (!aiSummary) return;
     navigator.clipboard
-      ?.writeText(`${aiSummary.title}\n\n${aiSummary.description}\n\n${aiSummary.hashtags.join(' ')}`)
+      ?.writeText(`${aiSummary.title}\n${aiSummary.urduHeadline}\n\n${aiSummary.description}\n\n${aiSummary.hashtags.join(' ')}`)
       .then(() => {
         setCopiedMeta(true);
         setTimeout(() => setCopiedMeta(false), 1800);
       });
   };
 
+  const activeTemplate = REEL_TEMPLATES.find((t) => t.id === selectedTemplateId) || REEL_TEMPLATES[0];
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Step 2 & 3: Style Mode & One-Click Master Auto Edit */}
+      {/* Template + Language + 1-Click Auto Generator */}
       <div
         className="panel-card"
         style={{
@@ -124,11 +147,47 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Wand2 size={18} style={{ color: 'var(--coral)' }} />
-            <h3 style={{ fontSize: 16 }}>1. Choose Style &amp; Format</h3>
+            <h3 style={{ fontSize: 16 }}>AI Islamic &amp; News Reel Generator</h3>
           </div>
           <span className="badge" style={{ color: 'var(--safe)', background: 'var(--safe-soft)' }}>
-            Zero-Effort AI
+            Auto 9:16
           </span>
+        </div>
+
+        {/* 7 Quick Templates */}
+        <div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>Reel Template</div>
+          <div className="scroll-row">
+            {REEL_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                className={`chip ${selectedTemplateId === tpl.id ? 'active' : ''}`}
+                onClick={() => onSelectTemplate(tpl.id)}
+              >
+                {tpl.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Headline Language */}
+        <div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+            <Languages size={12} /> AI Headline &amp; Subtitle Language
+          </div>
+          <div className="scroll-row">
+            {LANGUAGE_OPTIONS.map((lang) => (
+              <button
+                key={lang.id}
+                type="button"
+                className={`chip indigo ${headlineLanguage === lang.id ? 'active' : ''}`}
+                onClick={() => onSelectLanguage(lang.id)}
+              >
+                {lang.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Platform Preset */}
@@ -148,11 +207,11 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
           })}
         </div>
 
-        {/* 6 Style Mode Cards */}
+        {/* Style Mode Cards */}
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))',
             gap: 8
           }}
         >
@@ -165,26 +224,26 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
                 onClick={() => onSelectStyleMode(mode.id)}
                 style={{
                   textAlign: 'left',
-                  padding: '10px 12px',
-                  borderRadius: 14,
+                  padding: '9px 11px',
+                  borderRadius: 13,
                   background: active ? 'var(--surface-3)' : 'var(--surface-2)',
                   border: active ? `1.5px solid ${mode.accent}` : '1px solid var(--border)',
                   color: 'var(--text)',
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 4
+                  gap: 3
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontWeight: 700, fontSize: 13, color: active ? mode.accent : 'var(--text)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontWeight: 700, fontSize: 12, color: active ? mode.accent : 'var(--text)' }}>
                     {mode.label}
                   </span>
                   <span className="badge" style={{ fontSize: 10 }}>
                     {mode.badge}
                   </span>
                 </div>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.3 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.25 }}>
                   {mode.tagline}
                 </span>
               </button>
@@ -198,18 +257,18 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
             className={`chip indigo ${highQuality ? 'active' : ''}`}
             onClick={onToggleQuality}
           >
-            {highQuality ? '1080p Full HD' : '720p Fast'}
+            {highQuality ? '1080p Full HD' : '720p HD Fast'}
           </button>
           <button
             type="button"
             className={`chip indigo ${cropToFill ? 'active' : ''}`}
             onClick={onToggleCropToFill}
           >
-            {cropToFill ? 'Smart Face Crop Fill' : 'Fit Whole Frame'}
+            {cropToFill ? 'AI Speaker Focus Crop' : 'Fit Whole Frame'}
           </button>
         </div>
 
-        {/* Giant One-Click Auto Edit Button */}
+        {/* Giant One-Click Auto Generate Reel Button */}
         <button
           type="button"
           className="btn btn-primary"
@@ -219,10 +278,10 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
         >
           <Sparkles size={18} />
           {isAutoEditing
-            ? 'Cutting Silences, Grading & Building 3 Reels...'
+            ? 'Generating Headlines, Subtitles & 3 Reels...'
             : clipCount === 0
-            ? 'Upload Video First to Auto Edit'
-            : `Auto Edit Everything (${STYLE_MODES.find((s) => s.id === styleMode)?.label} Mode)`}
+            ? 'Upload Video First to Auto Generate'
+            : `Auto Generate ${activeTemplate.label} Reel`}
         </button>
       </div>
 
@@ -266,11 +325,11 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
         </div>
       )}
 
-      {/* Auto Content Pack: Thumbnail + Title + Description + Hashtags */}
+      {/* Auto Content Pack: Thumbnail + Clickbait Titles + Urdu Headline + Hashtags + Scene Detection */}
       {aiSummary && (
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <h3 style={{ fontSize: 16 }}>Auto Content &amp; Thumbnail Pack</h3>
+            <h3 style={{ fontSize: 16 }}>AI Headlines, Clickbait Titles &amp; Thumbnail</h3>
             <span className="badge">{aiSummary.analyzedWithGemini ? 'Gemini AI' : 'On-Device AI'}</span>
           </div>
 
@@ -299,9 +358,55 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
             </div>
           )}
 
+          {/* Urdu Headline */}
+          <div style={{ background: 'var(--surface-2)', borderRadius: 12, padding: 10 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Auto Urdu Headline</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: '#fde68a' }} dir="rtl">
+              {aiSummary.urduHeadline}
+            </div>
+          </div>
+
+          {/* Clickbait Title Suggestions */}
+          {aiSummary.clickbaitTitles.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
+                Clickbait Title Suggestions
+              </div>
+              {aiSummary.clickbaitTitles.map((ct, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
+                    background: 'var(--surface-2)',
+                    padding: '7px 10px',
+                    borderRadius: 10
+                  }}
+                >
+                  <span style={{ fontSize: 12 }} dir="auto">
+                    {ct}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(ct);
+                      setCopiedTitleIdx(idx);
+                      setTimeout(() => setCopiedTitleIdx(null), 1500);
+                    }}
+                    style={{ minHeight: 30, padding: '3px 8px', fontSize: 11 }}
+                  >
+                    {copiedTitleIdx === idx ? <Check size={13} /> : <Copy size={13} />}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div style={{ background: 'var(--surface-2)', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--coral)' }}>{aiSummary.title}</div>
-            <div style={{ fontSize: 12, fontWeight: 600 }}>Hook Overlay: &ldquo;{aiSummary.hook}&rdquo;</div>
             <div style={{ fontSize: 12, color: 'var(--safe)' }}>{aiSummary.pacingSummary}</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{aiSummary.description}</div>
             <div style={{ fontSize: 12, color: 'var(--indigo)' }}>{aiSummary.hashtags.join(' ')}</div>
@@ -313,23 +418,40 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
               style={{ alignSelf: 'flex-start', minHeight: 36, padding: '5px 12px', marginTop: 4 }}
             >
               {copiedMeta ? <Check size={14} /> : <Copy size={14} />}
-              {copiedMeta ? 'Copied!' : 'Copy Title, Description & Hashtags'}
+              {copiedMeta ? 'Copied!' : 'Copy Title, Urdu Headline & Hashtags'}
             </button>
           </div>
+
+          {/* Detected Scenes */}
+          {aiSummary.scenesDetected.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Film size={14} style={{ color: 'var(--cyan)' }} />
+                Auto Scene Detection ({aiSummary.scenesDetected.length} scenes)
+              </div>
+              <div className="scroll-row">
+                {aiSummary.scenesDetected.map((sc) => (
+                  <span key={sc.id} className="badge" style={{ padding: '5px 9px' }}>
+                    {formatTime(sc.timeSec, true)} · {sc.description}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* AI Enhancements & Visual Effects Library */}
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <h3 style={{ fontSize: 16 }}>AI Enhancements &amp; Effects Library</h3>
+        <h3 style={{ fontSize: 16 }}>AI Reel Optimization &amp; Effects</h3>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {(
             [
               { key: 'autoCutSilence', label: 'Auto Cut Silence' },
-              { key: 'autoColorGrade', label: 'Auto Color & Contrast' },
-              { key: 'autoAudioCleanup', label: 'Auto Voice Cleanup' },
-              { key: 'autoFaceFocus', label: 'Auto Face Focus' },
+              { key: 'autoColorGrade', label: 'AI Color Correction' },
+              { key: 'autoAudioCleanup', label: 'AI Noise Removal & Voice' },
+              { key: 'autoFaceFocus', label: 'AI Speaker Position' },
               { key: 'motionBlur', label: 'Motion Blur' },
               { key: 'shakeEffect', label: 'Camera Shake' },
               { key: 'flashEffect', label: 'Flash Cut' },
@@ -348,7 +470,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
         </div>
 
         <div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>Zoom Effect</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>AI Auto Zoom Effect</div>
           <div className="scroll-row">
             {ZOOM_OPTIONS.map((z) => (
               <button
@@ -401,7 +523,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
 
         {highlights.length === 0 ? (
           <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-            Scans motion deltas &amp; audio energy spikes to locate your highest-retention moments.
+            Scans motion deltas &amp; audio energy spikes to locate your highest-retention speech moments.
           </p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
