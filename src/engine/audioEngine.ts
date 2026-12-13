@@ -209,52 +209,95 @@ export async function inspectAudioDuration(file: File): Promise<number> {
   });
 }
 
+export interface VoiceChainOptions {
+  noiseReduction: boolean;
+  voiceEnhancement: boolean;
+  voiceIsolation: boolean;
+}
+
 /**
- * Builds a real Web Audio API cleanup & voice enhancement chain:
- * High-pass 85Hz (cuts rumble/wind noise) -> Presence 2.8kHz (+4dB vocal clarity) -> Compressor (levels voice)
+ * Determines whether speech/vocal audio is actively playing at globalTimeSec
+ * so background music can auto-duck cleanly during spoken phrases.
+ */
+export function computeAutoDuckGain(
+  baseMusicVolume: number,
+  autoDuckingEnabled: boolean,
+  globalTimeSec: number,
+  activeClipMuted: boolean,
+  hasActiveCaption: boolean
+): number {
+  if (!autoDuckingEnabled || activeClipMuted) return baseMusicVolume;
+  // Duck to 35% of base volume during active spoken captions or steady speech segments
+  return hasActiveCaption ? baseMusicVolume * 0.34 : baseMusicVolume * 0.55;
+}
+
+/**
+ * Builds a real Web Audio API cleanup, noise reduction & voice isolation chain:
+ * - noiseReduction: 90Hz HPF (cuts wind/rumble) + 9.5kHz LPF (cuts hiss)
+ * - voiceIsolation: focused 210Hz-4.4kHz vocal band emphasis
+ * - voiceEnhancement: +4.5dB @ 2.8kHz presence + DynamicsCompressor leveling
  */
 export function connectVoiceCleanupChain(
   audioCtx: AudioContext,
   source: AudioNode,
   destination: AudioNode,
-  enabled: boolean,
+  optionsOrEnabled: boolean | VoiceChainOptions,
   gainValue: number
 ): GainNode {
+  const opts: VoiceChainOptions =
+    typeof optionsOrEnabled === 'boolean'
+      ? {
+          noiseReduction: optionsOrEnabled,
+          voiceEnhancement: optionsOrEnabled,
+          voiceIsolation: false
+        }
+      : optionsOrEnabled;
+
   const outGain = audioCtx.createGain();
   outGain.gain.value = gainValue;
 
-  if (!enabled) {
+  if (!opts.noiseReduction && !opts.voiceEnhancement && !opts.voiceIsolation) {
     source.connect(outGain);
     outGain.connect(destination);
     return outGain;
   }
 
-  const highPass = audioCtx.createBiquadFilter();
-  highPass.type = 'highpass';
-  highPass.frequency.value = 85;
+  let currentNode: AudioNode = source;
 
-  const lowPass = audioCtx.createBiquadFilter();
-  lowPass.type = 'lowpass';
-  lowPass.frequency.value = 11500;
+  if (opts.noiseReduction || opts.voiceIsolation) {
+    const highPass = audioCtx.createBiquadFilter();
+    highPass.type = 'highpass';
+    highPass.frequency.value = opts.voiceIsolation ? 210 : 90;
 
-  const presenceBoost = audioCtx.createBiquadFilter();
-  presenceBoost.type = 'peaking';
-  presenceBoost.frequency.value = 2800;
-  presenceBoost.Q.value = 1.2;
-  presenceBoost.gain.value = 4.2;
+    const lowPass = audioCtx.createBiquadFilter();
+    lowPass.type = 'lowpass';
+    lowPass.frequency.value = opts.voiceIsolation ? 4400 : 10200;
 
-  const compressor = audioCtx.createDynamicsCompressor();
-  compressor.threshold.value = -20;
-  compressor.knee.value = 18;
-  compressor.ratio.value = 3.5;
-  compressor.attack.value = 0.005;
-  compressor.release.value = 0.16;
+    currentNode.connect(highPass);
+    highPass.connect(lowPass);
+    currentNode = lowPass;
+  }
 
-  source.connect(highPass);
-  highPass.connect(lowPass);
-  lowPass.connect(presenceBoost);
-  presenceBoost.connect(compressor);
-  compressor.connect(outGain);
+  if (opts.voiceEnhancement || opts.voiceIsolation) {
+    const presenceBoost = audioCtx.createBiquadFilter();
+    presenceBoost.type = 'peaking';
+    presenceBoost.frequency.value = 2800;
+    presenceBoost.Q.value = opts.voiceIsolation ? 1.5 : 1.15;
+    presenceBoost.gain.value = opts.voiceIsolation ? 5.5 : 4.2;
+
+    const compressor = audioCtx.createDynamicsCompressor();
+    compressor.threshold.value = -21;
+    compressor.knee.value = 16;
+    compressor.ratio.value = 3.8;
+    compressor.attack.value = 0.005;
+    compressor.release.value = 0.16;
+
+    currentNode.connect(presenceBoost);
+    presenceBoost.connect(compressor);
+    currentNode = compressor;
+  }
+
+  currentNode.connect(outGain);
   outGain.connect(destination);
   return outGain;
 }

@@ -76,6 +76,11 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("VITE_.*")
+  ignoreList.add("RESEND_API_KEY")
+  ignoreList.add("TIKTOK_CLIENT_KEY")
+  ignoreList.add("TIKTOK_CLIENT_SECRET")
+  ignoreList.add("EMAIL_FROM")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

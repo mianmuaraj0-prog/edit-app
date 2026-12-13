@@ -399,5 +399,16 @@ export async function findTopicSupportingVisuals(
     // Offline fallback -> Studio B-roll plates already included
   }
 
-  return suggestions;
+  // Attach alternate replacement pool & default approval state
+  const pool = suggestions.map((s) => ({
+    title: s.title,
+    url: s.url,
+    sourceLabel: s.sourceLabel
+  }));
+
+  return suggestions.map((s, idx) => ({
+    ...s,
+    status: 'pending' as const,
+    alternates: pool.filter((_, j) => j !== idx)
+  }));
 }

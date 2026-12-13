@@ -1,32 +1,22 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Captions,
   Download,
-  Film,
   Frame,
+  Home,
   KeyRound,
-  Layers,
   LayoutTemplate,
   LogIn,
   Music,
-  Palette,
+  Scissors,
   Sparkles,
-  Type,
   Upload,
   User,
   Wand2,
   X
 } from 'lucide-react';
-import { AccountModal } from './components/AccountModal';
-import { AiAssistantPanel } from './components/AiAssistantPanel';
-import { AiStudioPanel } from './components/AiStudioPanel';
-import { AudioMusicPanel } from './components/AudioMusicPanel';
-import { AuthModal } from './components/AuthModal';
-import { FrameSystemPanel } from './components/FrameSystemPanel';
 import { MultiTrackTimeline } from './components/MultiTrackTimeline';
-import { TextAndCaptionsPanel } from './components/TextAndCaptionsPanel';
-import { TimelinePanel } from './components/TimelinePanel';
 import { VideoPreviewStage } from './components/VideoPreviewStage';
 import { interpretAssistantCommand } from './engine/aiAssistant';
 import {
@@ -47,12 +37,15 @@ import {
 import { exportTimelineVideo } from './engine/videoExporter';
 import { inspectUploadedVideo } from './engine/videoInspect';
 import {
+  completeTikTokOAuthFromCallback,
   deleteSavedProject,
   getActiveUser,
   loadExportHistory,
   loadSavedProjects,
+  loadUserSettings,
   recordExportHistory,
   saveProjectSnapshot,
+  saveUserSettings,
   signOutUser
 } from './services/authService';
 import { sendExportCompleteEmail } from './services/emailService';
@@ -82,7 +75,6 @@ import {
   ImageOverlay,
   MotionGraphicItem,
   MusicTrack,
-  PLATFORM_SPECS,
   REEL_TEMPLATES,
   ReelTemplateId,
   ReelVersion,
@@ -90,27 +82,28 @@ import {
   SavedReelTemplate,
   SfxEvent,
   StickerOverlay,
-  STYLE_MODES,
   TargetPlatform,
   TextOverlay,
+  TikTokMediaItem,
   TopicVisualSuggestion,
   UserProfile,
+  UserSettings,
   VideoClip,
   VideoOverlayClip
 } from './types/editor';
-import { formatBytes, formatTime, getEffectiveClipDuration } from './utils/formatters';
+import { formatTime, getEffectiveClipDuration } from './utils/formatters';
+import type { StudioPageId } from './pages/HomePage';
 
-type WorkspaceTab =
-  | 'assistant'
-  | 'ai'
-  | 'templates'
-  | 'frame'
-  | 'background'
-  | 'clips'
-  | 'text'
-  | 'captions'
-  | 'overlays'
-  | 'music';
+const HomePage = lazy(() => import('./pages/HomePage'));
+const AutoReelPage = lazy(() => import('./pages/AutoReelPage'));
+const EditPage = lazy(() => import('./pages/EditPage'));
+const CaptionsPage = lazy(() => import('./pages/CaptionsPage'));
+const AudioStudioPage = lazy(() => import('./pages/AudioStudioPage'));
+const TemplatesPage = lazy(() => import('./pages/TemplatesPage'));
+const FramesPage = lazy(() => import('./pages/FramesPage'));
+const AiAssistantPage = lazy(() => import('./pages/AiAssistantPage'));
+const ExportPage = lazy(() => import('./pages/ExportPage'));
+const AccountPage = lazy(() => import('./pages/AccountPage'));
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -132,37 +125,53 @@ function cloneFrame(src: FrameSystemConfig): FrameSystemConfig {
   };
 }
 
+const NAV_ITEMS: Array<{ id: StudioPageId; label: string; icon: React.ReactNode }> = [
+  { id: 'home', label: 'Home', icon: <Home size={16} /> },
+  { id: 'auto_reel', label: 'Auto Reel', icon: <Wand2 size={16} /> },
+  { id: 'edit', label: 'Edit', icon: <Scissors size={16} /> },
+  { id: 'captions', label: 'Captions', icon: <Captions size={16} /> },
+  { id: 'music', label: 'Music', icon: <Music size={16} /> },
+  { id: 'templates', label: 'Templates', icon: <LayoutTemplate size={16} /> },
+  { id: 'frames', label: 'Frames', icon: <Frame size={16} /> },
+  { id: 'assistant', label: 'AI Assistant', icon: <Bot size={16} /> },
+  { id: 'export', label: 'Export', icon: <Download size={16} /> },
+  { id: 'account', label: 'Account', icon: <User size={16} /> }
+];
+
 export function App() {
-  const [user, setUser] = useState<UserProfile | null>(() => getActiveUser());
-  const [showAuthModal, setShowAuthModal] = useState(false);
-  const [showAccountModal, setShowAccountModal] = useState(false);
+  const initialUser = getActiveUser();
+  const initialSettings = loadUserSettings(initialUser?.id);
+
+  const [user, setUser] = useState<UserProfile | null>(initialUser);
+  const [userSettings, setUserSettings] = useState<UserSettings>(initialSettings);
   const [savedProjects, setSavedProjects] = useState<SavedProjectSnapshot[]>(() =>
-    loadSavedProjects(getActiveUser()?.id)
+    loadSavedProjects(initialUser?.id)
   );
   const [exportsHistory, setExportsHistory] = useState<ExportHistoryItem[]>(() =>
-    loadExportHistory(getActiveUser()?.id)
+    loadExportHistory(initialUser?.id)
   );
   const [savedTemplates, setSavedTemplates] = useState<SavedReelTemplate[]>(() =>
-    loadSavedTemplates(getActiveUser()?.id)
+    loadSavedTemplates(initialUser?.id)
   );
   const [customFonts, setCustomFonts] = useState<CustomFontAsset[]>(() => loadCustomFonts());
 
   const [sourceClips, setSourceClips] = useState<VideoClip[]>([]);
   const [clips, setClips] = useState<VideoClip[]>([]);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('ai');
+  const [activePage, setActivePage] = useState<StudioPageId>('home');
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<ReelTemplateId>(DEFAULT_TEMPLATE.id);
-  const [headlineLanguage, setHeadlineLanguage] = useState<HeadlineLanguage>('bilingual');
-  const [platform, setPlatform] = useState<TargetPlatform>(DEFAULT_TEMPLATE.recommendedPlatform);
-  const [quality, setQuality] = useState<ExportQuality>('fhd');
+  const [headlineLanguage, setHeadlineLanguage] = useState<HeadlineLanguage>(initialSettings.defaultLanguage);
+  const [platform, setPlatform] = useState<TargetPlatform>(initialSettings.defaultPlatform);
+  const [quality, setQuality] = useState<ExportQuality>(initialSettings.defaultQuality);
   const [cropToFill, setCropToFill] = useState(true);
   const [styleMode, setStyleMode] = useState<EditorStyleMode>(DEFAULT_TEMPLATE.recommendedStyle);
   const [topicHint, setTopicHint] = useState('');
   const [autoPlaceVisuals, setAutoPlaceVisuals] = useState(true);
-  const [enhancements, setEnhancements] = useState<AiEnhancementSettings>(() =>
-    getDefaultEnhancementsForStyle(DEFAULT_TEMPLATE.recommendedStyle)
-  );
+  const [enhancements, setEnhancements] = useState<AiEnhancementSettings>(() => ({
+    ...getDefaultEnhancementsForStyle(DEFAULT_TEMPLATE.recommendedStyle),
+    autoDucking: initialSettings.autoDucking
+  }));
 
   const [frame, setFrame] = useState<FrameSystemConfig>(() => cloneFrame(DEFAULT_TEMPLATE.frame));
   const [background, setBackground] = useState<BackgroundConfig>(() => ({ ...DEFAULT_TEMPLATE.background }));
@@ -179,7 +188,7 @@ export function App() {
   const [stickers, setStickers] = useState<StickerOverlay[]>([]);
 
   const [captions, setCaptions] = useState<CaptionSegment[]>([]);
-  const [burnCaptions, setBurnCaptions] = useState(true);
+  const [burnCaptions, setBurnCaptions] = useState(initialSettings.burnCaptionsByDefault);
   const [sfxEvents, setSfxEvents] = useState<SfxEvent[]>([]);
   const [music, setMusic] = useState<MusicTrack | null>(null);
 
@@ -195,7 +204,7 @@ export function App() {
     {
       id: 'welcome-msg',
       role: 'assistant',
-      text: 'Assalam-o-Alaikum! Upload clips and tell me what to create — e.g. "Islamic reel banao", "Red frame lagao", "Bottom banner bara karo", or "Auto captions Urdu mein banao".',
+      text: 'Assalam-o-Alaikum! Upload clips and type or speak what you want — e.g. "Islamic reel banao", "Funny reel banao", "Red frame lagao", or "Auto captions Urdu mein banao".',
       timestamp: Date.now()
     }
   ]);
@@ -217,22 +226,43 @@ export function App() {
 
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [keyDraft, setKeyDraft] = useState(getStoredGeminiKey());
-
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  React.useEffect(() => {
-    const handler = (e: Event) => {
-      e.preventDefault();
-      setInstallPrompt(e as BeforeInstallPromptEvent);
-    };
-    window.addEventListener('beforeinstallprompt', handler);
-    return () => window.removeEventListener('beforeinstallprompt', handler);
-  }, []);
 
   const syncUserCollections = (nextUser: UserProfile | null) => {
     setSavedProjects(loadSavedProjects(nextUser?.id));
     setExportsHistory(loadExportHistory(nextUser?.id));
     setSavedTemplates(loadSavedTemplates(nextUser?.id));
+    const loaded = loadUserSettings(nextUser?.id);
+    setUserSettings(loaded);
+    setPlatform(loaded.defaultPlatform);
+    setQuality(loaded.defaultQuality);
+    setHeadlineLanguage(loaded.defaultLanguage);
+    setBurnCaptions(loaded.burnCaptionsByDefault);
+    setEnhancements((prev) => ({ ...prev, autoDucking: loaded.autoDucking }));
   };
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+
+    completeTikTokOAuthFromCallback()
+      .then((tiktokUser) => {
+        if (tiktokUser) {
+          setUser(tiktokUser);
+          syncUserCollections(tiktokUser);
+          setActivePage('account');
+          setStatusMessage(`Signed in with TikTok as ${tiktokUser.name}!`);
+        }
+      })
+      .catch((err) => {
+        setStatusMessage(err instanceof Error ? err.message : 'TikTok sign-in failed.');
+      });
+
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
 
   const totalDurationSec = useMemo(
     () => clips.reduce((sum, c) => sum + getEffectiveClipDuration(c.trimStart, c.trimEnd, c.speed), 0),
@@ -255,7 +285,10 @@ export function App() {
     setSelectedTemplateId(tpl.id);
     setStyleMode(tpl.recommendedStyle);
     setPlatform(tpl.recommendedPlatform);
-    setEnhancements(getDefaultEnhancementsForStyle(tpl.recommendedStyle));
+    setEnhancements((prev) => ({
+      ...getDefaultEnhancementsForStyle(tpl.recommendedStyle),
+      autoDucking: prev.autoDucking
+    }));
     setFrame(cloneFrame(tpl.frame));
     setBackground((prev) => ({
       ...tpl.background,
@@ -292,7 +325,10 @@ export function App() {
 
   const handleSelectStyleMode = (nextStyle: EditorStyleMode) => {
     setStyleMode(nextStyle);
-    setEnhancements(getDefaultEnhancementsForStyle(nextStyle));
+    setEnhancements((prev) => ({
+      ...getDefaultEnhancementsForStyle(nextStyle),
+      autoDucking: prev.autoDucking
+    }));
   };
 
   const handleUploadFiles = async (fileList: FileList | null) => {
@@ -312,8 +348,10 @@ export function App() {
         if (!selectedClipId && next[0]) setSelectedClipId(next[0].id);
         return next;
       });
-      setActiveTab('ai');
-      setStatusMessage(`Uploaded ${inspected.length} clip(s). Tap "Generate Reel" or ask AI Assistant!`);
+      if (activePage === 'home') {
+        setActivePage('auto_reel');
+      }
+      setStatusMessage(`Uploaded ${inspected.length} clip(s). Tap "Generate Reel" for instant AI edit!`);
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Failed to import video.');
     } finally {
@@ -459,25 +497,85 @@ export function App() {
     }
   };
 
+  // AI Visual Assistant: Approve, Replace, Remove
   const handlePlaceSuggestedVisual = (sv: TopicVisualSuggestion) => {
     const start = Math.min(sv.suggestedStartSec, Math.max(0, totalDurationSec - 1));
     const end = Math.min(Math.max(start + 2.4, sv.suggestedEndSec), Math.max(3, totalDurationSec || 6));
-    setImageOverlays((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        name: sv.title,
-        url: sv.url,
-        startSec: start,
-        endSec: end,
-        x: 0.72,
-        y: 0.34,
-        scale: 0.36,
-        opacity: 0.96,
-        topicTag: sv.topic
-      }
-    ]);
-    setStatusMessage(`Added "${sv.title}" to Track V2.`);
+
+    setImageOverlays((prev) => {
+      if (prev.some((img) => img.id === `sv-${sv.id}`)) return prev;
+      return [
+        ...prev,
+        {
+          id: `sv-${sv.id}`,
+          name: sv.title,
+          url: sv.url,
+          startSec: start,
+          endSec: end,
+          x: 0.72,
+          y: 0.34,
+          scale: 0.36,
+          opacity: 0.96,
+          topicTag: sv.topic
+        }
+      ];
+    });
+    setAiSummary((prev) =>
+      prev
+        ? {
+            ...prev,
+            suggestedVisuals: prev.suggestedVisuals.map((item) =>
+              item.id === sv.id ? { ...item, status: 'approved' } : item
+            )
+          }
+        : prev
+    );
+    setStatusMessage(`Approved "${sv.title}" onto Track V2.`);
+  };
+
+  const handleReplaceSuggestedVisual = (id: string) => {
+    let replacedTitle = '';
+    let nextUrl = '';
+    setAiSummary((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        suggestedVisuals: prev.suggestedVisuals.map((item) => {
+          if (item.id !== id) return item;
+          const pool = item.alternates || [];
+          if (pool.length === 0) return item;
+          const curIdx = pool.findIndex((alt) => alt.url === item.url);
+          const nextAlt = pool[(curIdx + 1) % pool.length];
+          replacedTitle = nextAlt.title;
+          nextUrl = nextAlt.url;
+          return { ...item, title: nextAlt.title, url: nextAlt.url };
+        })
+      };
+    });
+
+    if (nextUrl) {
+      setImageOverlays((prev) =>
+        prev.map((img) =>
+          img.id === `sv-${id}` ? { ...img, name: replacedTitle, url: nextUrl } : img
+        )
+      );
+      setStatusMessage(`Replaced visual with "${replacedTitle}".`);
+    }
+  };
+
+  const handleRemoveSuggestedVisual = (id: string) => {
+    setAiSummary((prev) =>
+      prev
+        ? {
+            ...prev,
+            suggestedVisuals: prev.suggestedVisuals.map((item) =>
+              item.id === id ? { ...item, status: 'rejected' } : item
+            )
+          }
+        : prev
+    );
+    setImageOverlays((prev) => prev.filter((img) => img.id !== `sv-${id}`));
+    setStatusMessage('Removed suggested visual.');
   };
 
   const handleSelectReelVersion = (versionId: string) => {
@@ -525,7 +623,7 @@ export function App() {
       );
       setCaptions(res.captions);
       setBurnCaptions(true);
-      setStatusMessage(`Synced ${res.captions.length} Urdu/English/Arabic captions.`);
+      setStatusMessage(`Synced ${res.captions.length} captions.`);
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Caption generation failed.');
     } finally {
@@ -733,11 +831,45 @@ export function App() {
     setStatusMessage(`Loaded project "${p.name}".`);
   };
 
+  const handleSaveSettings = (nextSettings: UserSettings) => {
+    const saved = saveUserSettings(nextSettings, user?.id);
+    setUserSettings(saved);
+    setPlatform(saved.defaultPlatform);
+    setQuality(saved.defaultQuality);
+    setHeadlineLanguage(saved.defaultLanguage);
+    setBurnCaptions(saved.burnCaptionsByDefault);
+    setEnhancements((prev) => ({ ...prev, autoDucking: saved.autoDucking }));
+    setStatusMessage('Saved studio preferences.');
+  };
+
+  const handleImportTikTokCover = (item: TikTokMediaItem) => {
+    if (!item.coverImageUrl) return;
+    setImageOverlays((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        name: item.title || 'TikTok Cover',
+        url: item.coverImageUrl!,
+        startSec: playheadSec,
+        endSec: Math.min(Math.max(3, totalDurationSec || 6), playheadSec + 3.5),
+        x: 0.72,
+        y: 0.35,
+        scale: 0.38,
+        opacity: 0.96,
+        topicTag: 'tiktok'
+      }
+    ]);
+    setActivePage('edit');
+    setStatusMessage(`Added "${item.title}" cover to Track V2.`);
+  };
+
   const handleExport = async () => {
     if (clips.length === 0) {
+      setActivePage('export');
       setStatusMessage('Please upload at least one video clip first.');
       return;
     }
+    setActivePage('export');
     const controller = new AbortController();
     exportAbortRef.current = controller;
     setExportResult(null);
@@ -801,7 +933,9 @@ export function App() {
       );
       setExportsHistory(nextHistory);
       if (emailNotified && user) {
-        setStatusMessage(`Export complete! Completion notice sent to ${user.email}.`);
+        setStatusMessage(`Export complete! Notice queued for ${user.email}.`);
+      } else {
+        setStatusMessage('Export ready! Tap Download to save your video.');
       }
     } catch (err) {
       setExportProgress({ active: false, percent: 0, stage: '' });
@@ -809,18 +943,11 @@ export function App() {
     }
   };
 
-  const dockTools: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
-    { id: 'assistant', label: 'AI Chat', icon: <Bot size={16} /> },
-    { id: 'ai', label: 'Auto Reel', icon: <Wand2 size={16} /> },
-    { id: 'templates', label: 'Templates', icon: <LayoutTemplate size={16} /> },
-    { id: 'frame', label: 'Frame', icon: <Frame size={16} /> },
-    { id: 'background', label: 'BG & Crop', icon: <Palette size={16} /> },
-    { id: 'clips', label: `Clips (${clips.length})`, icon: <Film size={16} /> },
-    { id: 'text', label: 'Text', icon: <Type size={16} /> },
-    { id: 'captions', label: 'Captions', icon: <Captions size={16} /> },
-    { id: 'overlays', label: 'Overlays', icon: <Layers size={16} /> },
-    { id: 'music', label: 'Audio', icon: <Music size={16} /> }
-  ];
+  const showLiveStage =
+    activePage !== 'home' &&
+    activePage !== 'export' &&
+    activePage !== 'account' &&
+    (clips.length > 0 || activePage === 'frames' || activePage === 'templates');
 
   return (
     <div className="studio-shell">
@@ -838,12 +965,12 @@ export function App() {
 
       {/* Top Bar */}
       <header className="topbar">
-        <div className="brand-row">
+        <div className="brand-row" onClick={() => setActivePage('home')}>
           <img src="/icons/icon-192.png" alt="ClipCraft" className="brand-icon" />
           <div>
             <h1 style={{ fontSize: 17, lineHeight: 1.1 }}>ClipCraft AI</h1>
             <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-              Simple Reel Studio · Voice AI · 4K Export
+              Easiest AI Reel Studio · 1-Click Edit · 4K
             </div>
           </div>
         </div>
@@ -853,7 +980,7 @@ export function App() {
             <span
               className="badge"
               style={{
-                maxWidth: 310,
+                maxWidth: 300,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -899,25 +1026,22 @@ export function App() {
               <Sparkles size={14} /> {isAutoEditing ? 'Creating...' : 'Generate Reel'}
             </button>
           )}
-          {user ? (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => setShowAccountModal(true)}
-              style={{ minHeight: 36, padding: '5px 10px' }}
-            >
-              <User size={14} style={{ color: 'var(--safe)' }} /> {user.name.split(' ')[0]}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => setShowAuthModal(true)}
-              style={{ minHeight: 36, padding: '5px 10px' }}
-            >
-              <LogIn size={14} /> Sign In
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setActivePage('account')}
+            style={{ minHeight: 36, padding: '5px 10px' }}
+          >
+            {user ? (
+              <>
+                <User size={14} style={{ color: 'var(--safe)' }} /> {user.name.split(' ')[0]}
+              </>
+            ) : (
+              <>
+                <LogIn size={14} /> Sign In
+              </>
+            )}
+          </button>
           <button
             type="button"
             className="btn btn-ghost"
@@ -930,8 +1054,7 @@ export function App() {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={clips.length === 0 || exportProgress.active}
-            onClick={handleExport}
+            onClick={() => setActivePage('export')}
             style={{ minHeight: 36, padding: '5px 13px' }}
           >
             <Download size={14} /> Export {quality.toUpperCase()}
@@ -939,567 +1062,525 @@ export function App() {
         </div>
       </header>
 
-      {/* Upper Stage: Left Preview Canvas (or 3-Step Beginner Start Card) + Right Multi-Track Timeline */}
-      <div className="studio-upper">
-        {clips.length === 0 ? (
-          <>
-            <div className="panel-card" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-              <div style={{ position: 'relative', flex: 1, minHeight: 165 }}>
-                <img
-                  src="/hero-studio.jpg"
-                  alt="ClipCraft studio workspace"
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: 'linear-gradient(180deg, rgba(11,13,18,0.22) 0%, rgba(11,13,18,0.97) 100%)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'flex-end',
-                    padding: 14,
-                    gap: 6
-                  }}
-                >
-                  <span className="badge" style={{ alignSelf: 'flex-start', color: 'var(--safe)', background: 'var(--safe-soft)' }}>
-                    3 Easy Steps · No Experience Needed
-                  </span>
-                  <h2 style={{ fontSize: 19 }}>1. Upload Clip → 2. Pick Style → 3. Generate Reel</h2>
-                  <div className="wrap-row">
-                    {STYLE_MODES.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className={`chip indigo ${styleMode === m.id ? 'active' : ''}`}
-                        onClick={() => handleSelectStyleMode(m.id)}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
+      {/* Main Studio Shell: Left Navigation Rail (Desktop) + Active Clean Page + Right Live Preview */}
+      <div className="studio-body">
+        <nav className="capcut-dock-bar" aria-label="Studio navigation">
+          {NAV_ITEMS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`dock-tool-btn ${activePage === item.id ? 'active' : ''}`}
+              onClick={() => setActivePage(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className={`studio-main-grid ${showLiveStage ? '' : 'full-page'}`}>
+          <main className="studio-page-col" aria-label="Active studio page">
+            <Suspense
+              fallback={
+                <div className="panel-card" style={{ padding: 20, fontSize: 13, color: 'var(--text-muted)' }}>
+                  Loading studio page...
                 </div>
-              </div>
-              <div style={{ padding: 12, display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ flex: 2, minHeight: 44 }}
-                  disabled={isImporting}
-                  onClick={() => quickUploadInputRef.current?.click()}
-                >
-                  <Upload size={16} />
-                  {isImporting ? 'Importing...' : '1. Upload Video Clips'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ flex: 1, minHeight: 44 }}
-                  onClick={() => setActiveTab('assistant')}
-                >
-                  <Bot size={16} /> AI Chat
-                </button>
-              </div>
-            </div>
+              }
+            >
+              {activePage === 'home' && (
+                <HomePage
+                  clipCount={clips.length}
+                  styleMode={styleMode}
+                  selectedTemplateId={selectedTemplateId}
+                  isImporting={isImporting}
+                  isAutoEditing={isAutoEditing}
+                  savedProjects={savedProjects}
+                  onUploadClick={() => quickUploadInputRef.current?.click()}
+                  onSelectStyle={handleSelectStyleMode}
+                  onSelectTemplate={handleSelectTemplate}
+                  onGenerateReel={() => handleRunMasterAutoEdit()}
+                  onNavigate={setActivePage}
+                  onLoadProject={handleLoadProject}
+                />
+              )}
 
-            <MultiTrackTimeline
-              clips={clips}
-              videoOverlays={videoOverlays}
-              imageOverlays={imageOverlays}
-              overlays={overlays}
-              motionGraphics={motionGraphics}
-              captions={captions}
-              music={music}
-              sfxEvents={sfxEvents}
-              playheadSec={playheadSec}
-              totalDurationSec={totalDurationSec}
-              selectedClipId={selectedClipId}
-              onSeek={setPlayheadSec}
-              onSelectClip={setSelectedClipId}
-              onJumpTab={(t) => setActiveTab(t)}
-            />
-          </>
-        ) : (
-          <>
-            <VideoPreviewStage
-              clips={clips}
-              platform={platform}
-              quality={quality}
-              styleMode={styleMode}
-              activeVersionName={activeVersionName}
-              cropToFill={cropToFill}
-              enhancements={enhancements}
-              background={background}
-              frame={frame}
-              overlays={overlays}
-              videoOverlays={videoOverlays}
-              imageOverlays={imageOverlays}
-              motionGraphics={motionGraphics}
-              stickers={stickers}
-              captions={captions}
-              captionStyle={captionStyle}
-              customFonts={customFonts}
-              burnCaptions={burnCaptions}
-              sfxEvents={sfxEvents}
-              music={music}
-              energyCurve={energyCurve}
-              playheadSec={playheadSec}
-              selectedOverlayId={selectedOverlayId}
-              onSelectOverlay={setSelectedOverlayId}
-              onMoveTextOverlay={(id, x, y) =>
-                setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, x, y } : o)))
-              }
-              onResizeTextOverlay={(id, delta) =>
-                setOverlays((prev) =>
-                  prev.map((o) =>
-                    o.id === id ? { ...o, fontSize: Math.max(18, Math.min(64, o.fontSize + delta)) } : o
-                  )
-                )
-              }
-              onMoveVideoOverlay={(id, x, y) =>
-                setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, x, y } : v)))
-              }
-              onResizeVideoOverlay={(id, delta) =>
-                setVideoOverlays((prev) =>
-                  prev.map((v) =>
-                    v.id === id ? { ...v, scale: Math.max(0.15, Math.min(0.95, v.scale + delta)) } : v
-                  )
-                )
-              }
-              onMoveImageOverlay={(id, x, y) =>
-                setImageOverlays((prev) => prev.map((img) => (img.id === id ? { ...img, x, y } : img)))
-              }
-              onResizeImageOverlay={(id, delta) =>
-                setImageOverlays((prev) =>
-                  prev.map((img) =>
-                    img.id === id ? { ...img, scale: Math.max(0.12, Math.min(0.9, img.scale + delta)) } : img
-                  )
-                )
-              }
-              onMoveSticker={(id, x, y) =>
-                setStickers((prev) => prev.map((st) => (st.id === id ? { ...st, x, y } : st)))
-              }
-              onResizeSticker={(id, delta) =>
-                setStickers((prev) =>
-                  prev.map((st) =>
-                    st.id === id ? { ...st, size: Math.max(24, Math.min(110, st.size + delta)) } : st
-                  )
-                )
-              }
-              onMoveLogo={(x, y) =>
-                setFrame((prev) => ({ ...prev, logoArea: { ...prev.logoArea, x, y } }))
-              }
-              onResizeLogo={(delta) =>
-                setFrame((prev) => ({
-                  ...prev,
-                  logoArea: { ...prev.logoArea, size: Math.max(28, Math.min(130, prev.logoArea.size + delta)) }
-                }))
-              }
-              onMoveWatermark={(x, y) =>
-                setFrame((prev) => ({ ...prev, watermark: { ...prev.watermark, x, y } }))
-              }
-              onResizeWatermark={(delta) =>
-                setFrame((prev) => ({
-                  ...prev,
-                  watermark: {
-                    ...prev.watermark,
-                    fontSize: Math.max(12, Math.min(44, prev.watermark.fontSize + delta))
+              {activePage === 'auto_reel' && (
+                <AutoReelPage
+                  clipCount={clips.length}
+                  platform={platform}
+                  quality={quality}
+                  selectedTemplateId={selectedTemplateId}
+                  headlineLanguage={headlineLanguage}
+                  cropToFill={cropToFill}
+                  styleMode={styleMode}
+                  topicHint={topicHint}
+                  autoPlaceVisuals={autoPlaceVisuals}
+                  enhancements={enhancements}
+                  reelVersions={reelVersions}
+                  activeVersionId={activeVersionId}
+                  isAutoEditing={isAutoEditing}
+                  isScanningHighlights={isScanningHighlights}
+                  isCheckingCopyright={isCheckingCopyright}
+                  aiSummary={aiSummary}
+                  highlights={highlights}
+                  copyrightReport={copyrightReport}
+                  onSelectPlatform={setPlatform}
+                  onSelectQuality={setQuality}
+                  onSelectTemplate={handleSelectTemplate}
+                  onSelectLanguage={setHeadlineLanguage}
+                  onToggleCropToFill={() => setCropToFill((c) => !c)}
+                  onSelectStyleMode={handleSelectStyleMode}
+                  onChangeTopicHint={setTopicHint}
+                  onToggleAutoPlaceVisuals={() => setAutoPlaceVisuals((v) => !v)}
+                  onUpdateEnhancements={(patch) => setEnhancements((prev) => ({ ...prev, ...patch }))}
+                  onRunMasterAutoEdit={() => handleRunMasterAutoEdit()}
+                  onSelectReelVersion={handleSelectReelVersion}
+                  onPlaceSuggestedVisual={handlePlaceSuggestedVisual}
+                  onReplaceSuggestedVisual={handleReplaceSuggestedVisual}
+                  onRemoveSuggestedVisual={handleRemoveSuggestedVisual}
+                  onRunHighlightDetection={handleRunHighlights}
+                  onTrimToHighlight={handleTrimToHighlight}
+                  onRunCopyrightCheck={handleRunCopyrightCheck}
+                  onMuteFlaggedAudio={handleMuteFlaggedAudio}
+                />
+              )}
+
+              {activePage === 'edit' && (
+                <EditPage
+                  clips={clips}
+                  selectedClipId={selectedClipId}
+                  isImporting={isImporting}
+                  onUploadFiles={handleUploadFiles}
+                  onSelectClip={setSelectedClipId}
+                  onMoveClip={handleMoveClip}
+                  onSplitClip={(id) => handleSplitClip(id)}
+                  onRemoveClip={handleRemoveClip}
+                  onUpdateClip={handleUpdateClip}
+                  headlineLanguage={headlineLanguage}
+                  onSelectLanguage={setHeadlineLanguage}
+                  totalDurationSec={totalDurationSec}
+                  playheadSec={playheadSec}
+                  overlays={overlays}
+                  videoOverlays={videoOverlays}
+                  imageOverlays={imageOverlays}
+                  motionGraphics={motionGraphics}
+                  stickers={stickers}
+                  captions={captions}
+                  captionStyle={captionStyle}
+                  customFonts={customFonts}
+                  burnCaptions={burnCaptions}
+                  isGeneratingCaptions={isGeneratingCaptions}
+                  onAddOverlay={(ov) => {
+                    setOverlays((prev) => [...prev, ov]);
+                    setSelectedOverlayId(ov.id);
+                  }}
+                  onRemoveOverlay={(id) => {
+                    setOverlays((prev) => prev.filter((o) => o.id !== id));
+                    if (selectedOverlayId === id) setSelectedOverlayId(null);
+                  }}
+                  onAddVideoOverlay={(vOv) => setVideoOverlays((prev) => [...prev, vOv])}
+                  onUpdateVideoOverlay={(id, patch) =>
+                    setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch } : v)))
                   }
-                }))
-              }
-              onMoveSideOverlay={(side, x, y) =>
-                setFrame((prev) =>
-                  side === 'left'
-                    ? { ...prev, leftOverlay: { ...prev.leftOverlay, x, y } }
-                    : { ...prev, rightOverlay: { ...prev.rightOverlay, x, y } }
-                )
-              }
-              onResizeSideOverlay={(side, delta) =>
-                setFrame((prev) =>
-                  side === 'left'
-                    ? {
-                        ...prev,
-                        leftOverlay: {
-                          ...prev.leftOverlay,
-                          scale: Math.max(0.6, Math.min(2, (prev.leftOverlay.scale ?? 1) + delta))
+                  onRemoveVideoOverlay={(id) =>
+                    setVideoOverlays((prev) => prev.filter((v) => v.id !== id))
+                  }
+                  onAddImageOverlay={(img) => setImageOverlays((prev) => [...prev, img])}
+                  onUpdateImageOverlay={(id, patch) =>
+                    setImageOverlays((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)))
+                  }
+                  onRemoveImageOverlay={(id) =>
+                    setImageOverlays((prev) => prev.filter((i) => i.id !== id))
+                  }
+                  onAddMotionGraphic={(mg) => setMotionGraphics((prev) => [...prev, mg])}
+                  onRemoveMotionGraphic={(id) =>
+                    setMotionGraphics((prev) => prev.filter((m) => m.id !== id))
+                  }
+                  onAddSticker={(st) => setStickers((prev) => [...prev, st])}
+                  onRemoveSticker={(id) => setStickers((prev) => prev.filter((s) => s.id !== id))}
+                  onGenerateAiCaptions={() => handleGenerateCaptions()}
+                  onUpdateCaption={(id, patch) =>
+                    setCaptions((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+                  }
+                  onUpdateCaptionStyle={(patch) => setCaptionStyle((prev) => ({ ...prev, ...patch }))}
+                  onImportCustomFont={handleImportFont}
+                  onRemoveCustomFont={(id) => setCustomFonts(removeCustomFont(id))}
+                  onAddCaption={(cap) => setCaptions((prev) => [...prev, cap])}
+                  onRemoveCaption={(id) => setCaptions((prev) => prev.filter((c) => c.id !== id))}
+                  onToggleBurnCaptions={() => setBurnCaptions((b) => !b)}
+                />
+              )}
+
+              {activePage === 'captions' && (
+                <CaptionsPage
+                  headlineLanguage={headlineLanguage}
+                  onSelectLanguage={setHeadlineLanguage}
+                  totalDurationSec={totalDurationSec}
+                  playheadSec={playheadSec}
+                  overlays={overlays}
+                  videoOverlays={videoOverlays}
+                  imageOverlays={imageOverlays}
+                  motionGraphics={motionGraphics}
+                  stickers={stickers}
+                  captions={captions}
+                  captionStyle={captionStyle}
+                  customFonts={customFonts}
+                  burnCaptions={burnCaptions}
+                  isGeneratingCaptions={isGeneratingCaptions}
+                  onAddOverlay={(ov) => {
+                    setOverlays((prev) => [...prev, ov]);
+                    setSelectedOverlayId(ov.id);
+                  }}
+                  onRemoveOverlay={(id) => {
+                    setOverlays((prev) => prev.filter((o) => o.id !== id));
+                    if (selectedOverlayId === id) setSelectedOverlayId(null);
+                  }}
+                  onAddVideoOverlay={(vOv) => setVideoOverlays((prev) => [...prev, vOv])}
+                  onUpdateVideoOverlay={(id, patch) =>
+                    setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch } : v)))
+                  }
+                  onRemoveVideoOverlay={(id) =>
+                    setVideoOverlays((prev) => prev.filter((v) => v.id !== id))
+                  }
+                  onAddImageOverlay={(img) => setImageOverlays((prev) => [...prev, img])}
+                  onUpdateImageOverlay={(id, patch) =>
+                    setImageOverlays((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)))
+                  }
+                  onRemoveImageOverlay={(id) =>
+                    setImageOverlays((prev) => prev.filter((i) => i.id !== id))
+                  }
+                  onAddMotionGraphic={(mg) => setMotionGraphics((prev) => [...prev, mg])}
+                  onRemoveMotionGraphic={(id) =>
+                    setMotionGraphics((prev) => prev.filter((m) => m.id !== id))
+                  }
+                  onAddSticker={(st) => setStickers((prev) => [...prev, st])}
+                  onRemoveSticker={(id) => setStickers((prev) => prev.filter((s) => s.id !== id))}
+                  onGenerateAiCaptions={() => handleGenerateCaptions()}
+                  onUpdateCaption={(id, patch) =>
+                    setCaptions((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+                  }
+                  onUpdateCaptionStyle={(patch) => setCaptionStyle((prev) => ({ ...prev, ...patch }))}
+                  onImportCustomFont={handleImportFont}
+                  onRemoveCustomFont={(id) => setCustomFonts(removeCustomFont(id))}
+                  onAddCaption={(cap) => setCaptions((prev) => [...prev, cap])}
+                  onRemoveCaption={(id) => setCaptions((prev) => prev.filter((c) => c.id !== id))}
+                  onToggleBurnCaptions={() => setBurnCaptions((b) => !b)}
+                />
+              )}
+
+              {activePage === 'music' && (
+                <AudioStudioPage
+                  music={music}
+                  sfxEvents={sfxEvents}
+                  playheadSec={playheadSec}
+                  enhancements={enhancements}
+                  onUpdateEnhancements={(patch) => setEnhancements((prev) => ({ ...prev, ...patch }))}
+                  onSetMusic={setMusic}
+                  onUpdateMusic={(patch) => setMusic((prev) => (prev ? { ...prev, ...patch } : null))}
+                  onAddSfx={(sfx) => setSfxEvents((prev) => [...prev, sfx])}
+                  onRemoveSfx={(id) => setSfxEvents((prev) => prev.filter((s) => s.id !== id))}
+                />
+              )}
+
+              {activePage === 'templates' && (
+                <TemplatesPage
+                  selectedTemplateId={selectedTemplateId}
+                  savedTemplates={savedTemplates}
+                  customFonts={customFonts}
+                  frame={frame}
+                  background={background}
+                  onSelectTemplate={handleSelectTemplate}
+                  onApplySavedTemplate={handleApplySavedTemplate}
+                  onSaveCustomTemplate={handleSaveCustomTemplate}
+                  onDeleteCustomTemplate={handleDeleteCustomTemplate}
+                  onUpdateFrame={(patch) => setFrame((prev) => ({ ...prev, ...patch }))}
+                  onUpdateTopBanner={(patch) =>
+                    setFrame((prev) => ({ ...prev, topBanner: { ...prev.topBanner, ...patch } }))
+                  }
+                  onUpdateBottomBanner={(patch) =>
+                    setFrame((prev) => ({ ...prev, bottomBanner: { ...prev.bottomBanner, ...patch } }))
+                  }
+                  onUpdateLeftOverlay={(patch) =>
+                    setFrame((prev) => ({ ...prev, leftOverlay: { ...prev.leftOverlay, ...patch } }))
+                  }
+                  onUpdateRightOverlay={(patch) =>
+                    setFrame((prev) => ({ ...prev, rightOverlay: { ...prev.rightOverlay, ...patch } }))
+                  }
+                  onUpdateBackground={(patch) => setBackground((prev) => ({ ...prev, ...patch }))}
+                />
+              )}
+
+              {activePage === 'frames' && (
+                <FramesPage
+                  selectedTemplateId={selectedTemplateId}
+                  savedTemplates={savedTemplates}
+                  customFonts={customFonts}
+                  frame={frame}
+                  background={background}
+                  onSelectTemplate={handleSelectTemplate}
+                  onApplySavedTemplate={handleApplySavedTemplate}
+                  onSaveCustomTemplate={handleSaveCustomTemplate}
+                  onDeleteCustomTemplate={handleDeleteCustomTemplate}
+                  onUpdateFrame={(patch) => setFrame((prev) => ({ ...prev, ...patch }))}
+                  onUpdateTopBanner={(patch) =>
+                    setFrame((prev) => ({ ...prev, topBanner: { ...prev.topBanner, ...patch } }))
+                  }
+                  onUpdateBottomBanner={(patch) =>
+                    setFrame((prev) => ({ ...prev, bottomBanner: { ...prev.bottomBanner, ...patch } }))
+                  }
+                  onUpdateLeftOverlay={(patch) =>
+                    setFrame((prev) => ({ ...prev, leftOverlay: { ...prev.leftOverlay, ...patch } }))
+                  }
+                  onUpdateRightOverlay={(patch) =>
+                    setFrame((prev) => ({ ...prev, rightOverlay: { ...prev.rightOverlay, ...patch } }))
+                  }
+                  onUpdateBackground={(patch) => setBackground((prev) => ({ ...prev, ...patch }))}
+                />
+              )}
+
+              {activePage === 'assistant' && (
+                <AiAssistantPage
+                  messages={assistantMessages}
+                  isProcessing={assistantBusy || isAutoEditing}
+                  onSendCommand={handleAssistantCommand}
+                />
+              )}
+
+              {activePage === 'export' && (
+                <ExportPage
+                  clipCount={clips.length}
+                  totalDurationSec={totalDurationSec}
+                  platform={platform}
+                  quality={quality}
+                  burnCaptions={burnCaptions}
+                  exportProgress={exportProgress}
+                  exportResult={exportResult}
+                  exportsHistory={exportsHistory}
+                  userEmail={user?.email}
+                  onSelectPlatform={setPlatform}
+                  onSelectQuality={setQuality}
+                  onToggleBurnCaptions={() => setBurnCaptions((b) => !b)}
+                  onStartExport={handleExport}
+                  onCancelExport={() => exportAbortRef.current?.abort()}
+                  onUploadClick={() => quickUploadInputRef.current?.click()}
+                />
+              )}
+
+              {activePage === 'account' && (
+                <AccountPage
+                  user={user}
+                  projects={savedProjects}
+                  templates={savedTemplates}
+                  exportsHistory={exportsHistory}
+                  settings={userSettings}
+                  onAuthenticated={(nextUser, msg) => {
+                    setUser(nextUser);
+                    syncUserCollections(nextUser);
+                    setStatusMessage(msg);
+                  }}
+                  onUserUpdated={(updated) => setUser(updated)}
+                  onSignOut={() => {
+                    signOutUser();
+                    setUser(null);
+                    syncUserCollections(null);
+                    setStatusMessage('Signed out.');
+                  }}
+                  onSaveCurrentProject={handleSaveProject}
+                  onLoadProject={handleLoadProject}
+                  onDeleteProject={(id) => setSavedProjects(deleteSavedProject(id, user?.id))}
+                  onApplyTemplate={handleApplySavedTemplate}
+                  onSaveSettings={handleSaveSettings}
+                  onImportTikTokCover={handleImportTikTokCover}
+                />
+              )}
+            </Suspense>
+          </main>
+
+          {showLiveStage && (
+            <aside className="studio-stage-col" aria-label="Live preview and timeline">
+              <VideoPreviewStage
+                clips={clips}
+                platform={platform}
+                quality={quality}
+                styleMode={styleMode}
+                activeVersionName={activeVersionName}
+                cropToFill={cropToFill}
+                enhancements={enhancements}
+                background={background}
+                frame={frame}
+                overlays={overlays}
+                videoOverlays={videoOverlays}
+                imageOverlays={imageOverlays}
+                motionGraphics={motionGraphics}
+                stickers={stickers}
+                captions={captions}
+                captionStyle={captionStyle}
+                customFonts={customFonts}
+                burnCaptions={burnCaptions}
+                sfxEvents={sfxEvents}
+                music={music}
+                energyCurve={energyCurve}
+                playheadSec={playheadSec}
+                selectedOverlayId={selectedOverlayId}
+                onSelectOverlay={setSelectedOverlayId}
+                onMoveTextOverlay={(id, x, y) =>
+                  setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, x, y } : o)))
+                }
+                onResizeTextOverlay={(id, delta) =>
+                  setOverlays((prev) =>
+                    prev.map((o) =>
+                      o.id === id ? { ...o, fontSize: Math.max(18, Math.min(64, o.fontSize + delta)) } : o
+                    )
+                  )
+                }
+                onMoveVideoOverlay={(id, x, y) =>
+                  setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, x, y } : v)))
+                }
+                onResizeVideoOverlay={(id, delta) =>
+                  setVideoOverlays((prev) =>
+                    prev.map((v) =>
+                      v.id === id ? { ...v, scale: Math.max(0.15, Math.min(0.95, v.scale + delta)) } : v
+                    )
+                  )
+                }
+                onMoveImageOverlay={(id, x, y) =>
+                  setImageOverlays((prev) => prev.map((img) => (img.id === id ? { ...img, x, y } : img)))
+                }
+                onResizeImageOverlay={(id, delta) =>
+                  setImageOverlays((prev) =>
+                    prev.map((img) =>
+                      img.id === id ? { ...img, scale: Math.max(0.12, Math.min(0.9, img.scale + delta)) } : img
+                    )
+                  )
+                }
+                onMoveSticker={(id, x, y) =>
+                  setStickers((prev) => prev.map((st) => (st.id === id ? { ...st, x, y } : st)))
+                }
+                onResizeSticker={(id, delta) =>
+                  setStickers((prev) =>
+                    prev.map((st) =>
+                      st.id === id ? { ...st, size: Math.max(24, Math.min(110, st.size + delta)) } : st
+                    )
+                  )
+                }
+                onMoveLogo={(x, y) =>
+                  setFrame((prev) => ({ ...prev, logoArea: { ...prev.logoArea, x, y } }))
+                }
+                onResizeLogo={(delta) =>
+                  setFrame((prev) => ({
+                    ...prev,
+                    logoArea: { ...prev.logoArea, size: Math.max(28, Math.min(130, prev.logoArea.size + delta)) }
+                  }))
+                }
+                onMoveWatermark={(x, y) =>
+                  setFrame((prev) => ({ ...prev, watermark: { ...prev.watermark, x, y } }))
+                }
+                onResizeWatermark={(delta) =>
+                  setFrame((prev) => ({
+                    ...prev,
+                    watermark: {
+                      ...prev.watermark,
+                      fontSize: Math.max(12, Math.min(44, prev.watermark.fontSize + delta))
+                    }
+                  }))
+                }
+                onMoveSideOverlay={(side, x, y) =>
+                  setFrame((prev) =>
+                    side === 'left'
+                      ? { ...prev, leftOverlay: { ...prev.leftOverlay, x, y } }
+                      : { ...prev, rightOverlay: { ...prev.rightOverlay, x, y } }
+                  )
+                }
+                onResizeSideOverlay={(side, delta) =>
+                  setFrame((prev) =>
+                    side === 'left'
+                      ? {
+                          ...prev,
+                          leftOverlay: {
+                            ...prev.leftOverlay,
+                            scale: Math.max(0.6, Math.min(2, (prev.leftOverlay.scale ?? 1) + delta))
+                          }
                         }
-                      }
-                    : {
-                        ...prev,
-                        rightOverlay: {
-                          ...prev.rightOverlay,
-                          scale: Math.max(0.6, Math.min(2, (prev.rightOverlay.scale ?? 1) + delta))
+                      : {
+                          ...prev,
+                          rightOverlay: {
+                            ...prev.rightOverlay,
+                            scale: Math.max(0.6, Math.min(2, (prev.rightOverlay.scale ?? 1) + delta))
+                          }
                         }
-                      }
-                )
-              }
-              onMoveBanner={(pos, offsetY) =>
-                setFrame((prev) =>
-                  pos === 'top'
-                    ? { ...prev, topBanner: { ...prev.topBanner, offsetY } }
-                    : { ...prev, bottomBanner: { ...prev.bottomBanner, offsetY } }
-                )
-              }
-              onResizeBanner={(pos, dir) =>
-                setFrame((prev) =>
-                  pos === 'top'
-                    ? {
-                        ...prev,
-                        topBanner: {
-                          ...prev.topBanner,
-                          fontSize: Math.max(18, Math.min(52, prev.topBanner.fontSize + dir * 2)),
-                          heightScale: Math.max(
-                            0.7,
-                            Math.min(1.8, (prev.topBanner.heightScale ?? 1) + dir * 0.1)
-                          )
+                  )
+                }
+                onMoveBanner={(pos, offsetY) =>
+                  setFrame((prev) =>
+                    pos === 'top'
+                      ? { ...prev, topBanner: { ...prev.topBanner, offsetY } }
+                      : { ...prev, bottomBanner: { ...prev.bottomBanner, offsetY } }
+                  )
+                }
+                onResizeBanner={(pos, dir) =>
+                  setFrame((prev) =>
+                    pos === 'top'
+                      ? {
+                          ...prev,
+                          topBanner: {
+                            ...prev.topBanner,
+                            fontSize: Math.max(18, Math.min(52, prev.topBanner.fontSize + dir * 2)),
+                            heightScale: Math.max(
+                              0.7,
+                              Math.min(1.8, (prev.topBanner.heightScale ?? 1) + dir * 0.1)
+                            )
+                          }
                         }
-                      }
-                    : {
-                        ...prev,
-                        bottomBanner: {
-                          ...prev.bottomBanner,
-                          fontSize: Math.max(18, Math.min(52, prev.bottomBanner.fontSize + dir * 2)),
-                          heightScale: Math.max(
-                            0.7,
-                            Math.min(1.8, (prev.bottomBanner.heightScale ?? 1) + dir * 0.1)
-                          )
+                      : {
+                          ...prev,
+                          bottomBanner: {
+                            ...prev.bottomBanner,
+                            fontSize: Math.max(18, Math.min(52, prev.bottomBanner.fontSize + dir * 2)),
+                            heightScale: Math.max(
+                              0.7,
+                              Math.min(1.8, (prev.bottomBanner.heightScale ?? 1) + dir * 0.1)
+                            )
+                          }
                         }
-                      }
-                )
-              }
-              onMoveVideoArea={(videoOffsetX, videoOffsetY) =>
-                setBackground((prev) => ({ ...prev, videoOffsetX, videoOffsetY }))
-              }
-              onResizeVideoArea={(delta) =>
-                setBackground((prev) => ({
-                  ...prev,
-                  videoScale: Math.max(0.4, Math.min(1, Number((prev.videoScale + delta).toFixed(2))))
-                }))
-              }
-              onPlayheadChange={setPlayheadSec}
-              onSplitAtPlayhead={() => handleSplitClip()}
-            />
+                  )
+                }
+                onMoveVideoArea={(videoOffsetX, videoOffsetY) =>
+                  setBackground((prev) => ({ ...prev, videoOffsetX, videoOffsetY }))
+                }
+                onResizeVideoArea={(delta) =>
+                  setBackground((prev) => ({
+                    ...prev,
+                    videoScale: Math.max(0.4, Math.min(1, Number((prev.videoScale + delta).toFixed(2))))
+                  }))
+                }
+                onPlayheadChange={setPlayheadSec}
+                onSplitAtPlayhead={() => handleSplitClip()}
+              />
 
-            <MultiTrackTimeline
-              clips={clips}
-              videoOverlays={videoOverlays}
-              imageOverlays={imageOverlays}
-              overlays={overlays}
-              motionGraphics={motionGraphics}
-              captions={captions}
-              music={music}
-              sfxEvents={sfxEvents}
-              playheadSec={playheadSec}
-              totalDurationSec={totalDurationSec}
-              selectedClipId={selectedClipId}
-              onSeek={setPlayheadSec}
-              onSelectClip={setSelectedClipId}
-              onJumpTab={(t) => setActiveTab(t)}
-            />
-          </>
-        )}
-      </div>
-
-      {/* CapCut-Style Bottom Options Tray */}
-      <section className="capcut-tray" aria-label="Active tool options">
-        <div className="capcut-tray-inner">
-          {activeTab === 'assistant' && (
-            <AiAssistantPanel
-              messages={assistantMessages}
-              isProcessing={assistantBusy || isAutoEditing}
-              onSendCommand={handleAssistantCommand}
-            />
-          )}
-
-          {activeTab === 'ai' && (
-            <AiStudioPanel
-              clipCount={clips.length}
-              platform={platform}
-              quality={quality}
-              selectedTemplateId={selectedTemplateId}
-              headlineLanguage={headlineLanguage}
-              cropToFill={cropToFill}
-              styleMode={styleMode}
-              topicHint={topicHint}
-              autoPlaceVisuals={autoPlaceVisuals}
-              enhancements={enhancements}
-              reelVersions={reelVersions}
-              activeVersionId={activeVersionId}
-              isAutoEditing={isAutoEditing}
-              isScanningHighlights={isScanningHighlights}
-              isCheckingCopyright={isCheckingCopyright}
-              aiSummary={aiSummary}
-              highlights={highlights}
-              copyrightReport={copyrightReport}
-              onSelectPlatform={setPlatform}
-              onSelectQuality={setQuality}
-              onSelectTemplate={handleSelectTemplate}
-              onSelectLanguage={setHeadlineLanguage}
-              onToggleCropToFill={() => setCropToFill((c) => !c)}
-              onSelectStyleMode={handleSelectStyleMode}
-              onChangeTopicHint={setTopicHint}
-              onToggleAutoPlaceVisuals={() => setAutoPlaceVisuals((v) => !v)}
-              onUpdateEnhancements={(patch) => setEnhancements((prev) => ({ ...prev, ...patch }))}
-              onRunMasterAutoEdit={() => handleRunMasterAutoEdit()}
-              onSelectReelVersion={handleSelectReelVersion}
-              onPlaceSuggestedVisual={handlePlaceSuggestedVisual}
-              onRunHighlightDetection={handleRunHighlights}
-              onTrimToHighlight={handleTrimToHighlight}
-              onRunCopyrightCheck={handleRunCopyrightCheck}
-              onMuteFlaggedAudio={handleMuteFlaggedAudio}
-            />
-          )}
-
-          {(activeTab === 'templates' || activeTab === 'frame' || activeTab === 'background') && (
-            <FrameSystemPanel
-              section={activeTab}
-              selectedTemplateId={selectedTemplateId}
-              savedTemplates={savedTemplates}
-              customFonts={customFonts}
-              frame={frame}
-              background={background}
-              onSelectTemplate={handleSelectTemplate}
-              onApplySavedTemplate={handleApplySavedTemplate}
-              onSaveCustomTemplate={handleSaveCustomTemplate}
-              onDeleteCustomTemplate={handleDeleteCustomTemplate}
-              onUpdateFrame={(patch) => setFrame((prev) => ({ ...prev, ...patch }))}
-              onUpdateTopBanner={(patch) =>
-                setFrame((prev) => ({ ...prev, topBanner: { ...prev.topBanner, ...patch } }))
-              }
-              onUpdateBottomBanner={(patch) =>
-                setFrame((prev) => ({ ...prev, bottomBanner: { ...prev.bottomBanner, ...patch } }))
-              }
-              onUpdateLeftOverlay={(patch) =>
-                setFrame((prev) => ({ ...prev, leftOverlay: { ...prev.leftOverlay, ...patch } }))
-              }
-              onUpdateRightOverlay={(patch) =>
-                setFrame((prev) => ({ ...prev, rightOverlay: { ...prev.rightOverlay, ...patch } }))
-              }
-              onUpdateBackground={(patch) => setBackground((prev) => ({ ...prev, ...patch }))}
-            />
-          )}
-
-          {activeTab === 'clips' && (
-            <TimelinePanel
-              clips={clips}
-              selectedClipId={selectedClipId}
-              isImporting={isImporting}
-              onUploadFiles={handleUploadFiles}
-              onSelectClip={setSelectedClipId}
-              onMoveClip={handleMoveClip}
-              onSplitClip={(id) => handleSplitClip(id)}
-              onRemoveClip={handleRemoveClip}
-              onUpdateClip={handleUpdateClip}
-            />
-          )}
-
-          {(activeTab === 'text' || activeTab === 'captions' || activeTab === 'overlays') && (
-            <TextAndCaptionsPanel
-              section={activeTab}
-              totalDurationSec={totalDurationSec}
-              playheadSec={playheadSec}
-              overlays={overlays}
-              videoOverlays={videoOverlays}
-              imageOverlays={imageOverlays}
-              motionGraphics={motionGraphics}
-              stickers={stickers}
-              captions={captions}
-              captionStyle={captionStyle}
-              customFonts={customFonts}
-              burnCaptions={burnCaptions}
-              isGeneratingCaptions={isGeneratingCaptions}
-              onAddOverlay={(ov) => {
-                setOverlays((prev) => [...prev, ov]);
-                setSelectedOverlayId(ov.id);
-              }}
-              onRemoveOverlay={(id) => {
-                setOverlays((prev) => prev.filter((o) => o.id !== id));
-                if (selectedOverlayId === id) setSelectedOverlayId(null);
-              }}
-              onAddVideoOverlay={(vOv) => setVideoOverlays((prev) => [...prev, vOv])}
-              onUpdateVideoOverlay={(id, patch) =>
-                setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch } : v)))
-              }
-              onRemoveVideoOverlay={(id) =>
-                setVideoOverlays((prev) => prev.filter((v) => v.id !== id))
-              }
-              onAddImageOverlay={(img) => setImageOverlays((prev) => [...prev, img])}
-              onUpdateImageOverlay={(id, patch) =>
-                setImageOverlays((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)))
-              }
-              onRemoveImageOverlay={(id) =>
-                setImageOverlays((prev) => prev.filter((i) => i.id !== id))
-              }
-              onAddMotionGraphic={(mg) => setMotionGraphics((prev) => [...prev, mg])}
-              onRemoveMotionGraphic={(id) =>
-                setMotionGraphics((prev) => prev.filter((m) => m.id !== id))
-              }
-              onAddSticker={(st) => setStickers((prev) => [...prev, st])}
-              onRemoveSticker={(id) => setStickers((prev) => prev.filter((s) => s.id !== id))}
-              onGenerateAiCaptions={() => handleGenerateCaptions()}
-              onUpdateCaption={(id, patch) =>
-                setCaptions((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
-              }
-              onUpdateCaptionStyle={(patch) => setCaptionStyle((prev) => ({ ...prev, ...patch }))}
-              onImportCustomFont={handleImportFont}
-              onRemoveCustomFont={(id) => setCustomFonts(removeCustomFont(id))}
-              onAddCaption={(cap) => setCaptions((prev) => [...prev, cap])}
-              onRemoveCaption={(id) => setCaptions((prev) => prev.filter((c) => c.id !== id))}
-              onToggleBurnCaptions={() => setBurnCaptions((b) => !b)}
-            />
-          )}
-
-          {activeTab === 'music' && (
-            <AudioMusicPanel
-              music={music}
-              sfxEvents={sfxEvents}
-              playheadSec={playheadSec}
-              autoAudioCleanup={enhancements.autoAudioCleanup}
-              onToggleAudioCleanup={() =>
-                setEnhancements((prev) => ({ ...prev, autoAudioCleanup: !prev.autoAudioCleanup }))
-              }
-              onSetMusic={setMusic}
-              onUpdateMusic={(patch) => setMusic((prev) => (prev ? { ...prev, ...patch } : null))}
-              onAddSfx={(sfx) => setSfxEvents((prev) => [...prev, sfx])}
-              onRemoveSfx={(id) => setSfxEvents((prev) => prev.filter((s) => s.id !== id))}
-            />
-          )}
-        </div>
-      </section>
-
-      {/* CapCut-Style Bottom Tool Dock */}
-      <nav className="capcut-dock-bar" aria-label="Editor tools">
-        {dockTools.map((tool) => (
-          <button
-            key={tool.id}
-            type="button"
-            className={`dock-tool-btn ${activeTab === tool.id ? 'active' : ''}`}
-            onClick={() => setActiveTab(tool.id)}
-          >
-            {tool.icon}
-            <span>{tool.label}</span>
-          </button>
-        ))}
-      </nav>
-
-      {/* Auth Modal */}
-      {showAuthModal && (
-        <AuthModal
-          onClose={() => setShowAuthModal(false)}
-          onAuthenticated={(nextUser, msg) => {
-            setUser(nextUser);
-            syncUserCollections(nextUser);
-            setShowAuthModal(false);
-            setStatusMessage(msg);
-          }}
-        />
-      )}
-
-      {/* Account Profile / Saved Projects / Emails Modal */}
-      {showAccountModal && user && (
-        <AccountModal
-          user={user}
-          projects={savedProjects}
-          templates={savedTemplates}
-          exportsHistory={exportsHistory}
-          onClose={() => setShowAccountModal(false)}
-          onUserUpdated={(updated) => setUser(updated)}
-          onSignOut={() => {
-            signOutUser();
-            setUser(null);
-            syncUserCollections(null);
-            setShowAccountModal(false);
-            setStatusMessage('Signed out.');
-          }}
-          onSaveCurrentProject={handleSaveProject}
-          onLoadProject={handleLoadProject}
-          onDeleteProject={(id) => setSavedProjects(deleteSavedProject(id, user.id))}
-          onApplyTemplate={handleApplySavedTemplate}
-        />
-      )}
-
-      {/* Export Progress Modal */}
-      {exportProgress.active && (
-        <div className="modal-backdrop">
-          <div className="modal-box" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h3 style={{ fontSize: 18 }}>
-              Exporting {PLATFORM_SPECS[platform].shortLabel} ({quality.toUpperCase()})
-            </h3>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{exportProgress.stage}</div>
-            <div style={{ height: 10, borderRadius: 999, background: 'var(--surface-3)', overflow: 'hidden' }}>
-              <div
-                style={{
-                  width: `${exportProgress.percent}%`,
-                  height: '100%',
-                  background: 'var(--coral)',
-                  transition: 'width 0.2s ease'
+              <MultiTrackTimeline
+                clips={clips}
+                videoOverlays={videoOverlays}
+                imageOverlays={imageOverlays}
+                overlays={overlays}
+                motionGraphics={motionGraphics}
+                captions={captions}
+                music={music}
+                sfxEvents={sfxEvents}
+                playheadSec={playheadSec}
+                totalDurationSec={totalDurationSec}
+                selectedClipId={selectedClipId}
+                onSeek={setPlayheadSec}
+                onSelectClip={setSelectedClipId}
+                onJumpTab={(t) => {
+                  if (t === 'captions') setActivePage('captions');
+                  else if (t === 'music') setActivePage('music');
+                  else setActivePage('edit');
                 }}
               />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="font-mono" style={{ fontSize: 12 }}>
-                {exportProgress.percent}%
-              </span>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => exportAbortRef.current?.abort()}
-              >
-                Cancel Export
-              </button>
-            </div>
-          </div>
+            </aside>
+          )}
         </div>
-      )}
-
-      {/* Export Result Modal */}
-      {exportResult && (
-        <div className="modal-backdrop">
-          <div className="modal-box" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ fontSize: 18 }}>Reel Exported!</h3>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setExportResult(null)}
-                style={{ minHeight: 34, padding: '4px 8px' }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <video
-              src={exportResult.blobUrl}
-              controls
-              playsInline
-              style={{ width: '100%', maxHeight: 280, borderRadius: 12, background: '#000' }}
-            />
-
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <span className="badge">
-                {exportResult.width}×{exportResult.height}
-              </span>
-              <span className="badge">{formatTime(exportResult.durationSec, true)}</span>
-              <span className="badge">{formatBytes(exportResult.sizeBytes)}</span>
-              {user && (
-                <span className="badge" style={{ color: 'var(--safe)', background: 'var(--safe-soft)' }}>
-                  Notice queued for {user.email}
-                </span>
-              )}
-            </div>
-
-            <a
-              href={exportResult.blobUrl}
-              download={exportResult.fileName}
-              className="btn btn-primary"
-              style={{ textDecoration: 'none' }}
-            >
-              <Download size={16} />
-              Download {exportResult.fileName}
-            </a>
-          </div>
-        </div>
-      )}
+      </div>
 
       {/* Gemini API Key Modal */}
       {showKeyModal && (

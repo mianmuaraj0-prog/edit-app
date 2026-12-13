@@ -118,6 +118,9 @@ export function getDefaultEnhancementsForStyle(style: EditorStyleMode): AiEnhanc
         autoCutSilence: true,
         autoColorGrade: true,
         autoAudioCleanup: true,
+        noiseReduction: true,
+        voiceIsolation: false,
+        autoDucking: true,
         autoFaceFocus: true,
         motionBlur: false,
         shakeEffect: true,
@@ -131,6 +134,9 @@ export function getDefaultEnhancementsForStyle(style: EditorStyleMode): AiEnhanc
         autoCutSilence: true,
         autoColorGrade: true,
         autoAudioCleanup: true,
+        noiseReduction: true,
+        voiceIsolation: true,
+        autoDucking: true,
         autoFaceFocus: true,
         motionBlur: false,
         shakeEffect: false,
@@ -144,6 +150,9 @@ export function getDefaultEnhancementsForStyle(style: EditorStyleMode): AiEnhanc
         autoCutSilence: true,
         autoColorGrade: true,
         autoAudioCleanup: true,
+        noiseReduction: true,
+        voiceIsolation: false,
+        autoDucking: true,
         autoFaceFocus: true,
         motionBlur: true,
         shakeEffect: false,
@@ -157,6 +166,9 @@ export function getDefaultEnhancementsForStyle(style: EditorStyleMode): AiEnhanc
         autoCutSilence: true,
         autoColorGrade: true,
         autoAudioCleanup: true,
+        noiseReduction: true,
+        voiceIsolation: false,
+        autoDucking: false,
         autoFaceFocus: true,
         motionBlur: true,
         shakeEffect: true,
@@ -170,6 +182,9 @@ export function getDefaultEnhancementsForStyle(style: EditorStyleMode): AiEnhanc
         autoCutSilence: true,
         autoColorGrade: true,
         autoAudioCleanup: true,
+        noiseReduction: true,
+        voiceIsolation: true,
+        autoDucking: true,
         autoFaceFocus: true,
         motionBlur: false,
         shakeEffect: false,
@@ -184,6 +199,9 @@ export function getDefaultEnhancementsForStyle(style: EditorStyleMode): AiEnhanc
         autoCutSilence: true,
         autoColorGrade: true,
         autoAudioCleanup: true,
+        noiseReduction: true,
+        voiceIsolation: true,
+        autoDucking: true,
         autoFaceFocus: true,
         motionBlur: false,
         shakeEffect: false,
@@ -315,12 +333,18 @@ function getLocalTemplateHeadlines(
   if (template.id === 'islamic_lecture') {
     const urduTop = 'دل کو بدل دینے والا اہم اسلامی بیان';
     const arabicTop = 'تَذْكِرَةٌ قَلْبِيَّةٌ • اَللّٰهُ أَكْبَر';
+    const punjabiTop = 'دل نوں ہلا دین والا سچا بیان • سنو';
+    const hindiTop = 'दिल को छू लेने वाला इस्लामी बयान';
     const engTop = `ISLAMIC REMINDER: ${topic.toUpperCase()}`;
     return {
       topTag: language === 'english' ? 'ISLAMIC LECTURE' : 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ',
       topText:
         language === 'urdu'
           ? urduTop
+          : language === 'punjabi'
+          ? punjabiTop
+          : language === 'hindi'
+          ? hindiTop
           : language === 'arabic'
           ? arabicTop
           : language === 'english'
@@ -330,8 +354,10 @@ function getLocalTemplateHeadlines(
       bottomText:
         language === 'english'
           ? 'Share this lecture — May Allah reward you'
+          : language === 'hindi'
+          ? 'सदक़ा-ए-जारिया के लिए शेयर करें'
           : 'حَسْبُنَا اللّٰهُ وَنِعْمَ الْوَكِيلُ • صدقہ جاریہ کے لیے شیئر کریں',
-      urduHeadline: urduTop,
+      urduHeadline: language === 'punjabi' ? punjabiTop : language === 'hindi' ? hindiTop : urduTop,
       thumbnailText: 'MUST WATCH BAYAN',
       title: `Heart-Touching Islamic Bayan | ${topic}`,
       clickbaitTitles: [
@@ -340,8 +366,13 @@ function getLocalTemplateHeadlines(
         'دل کو چھو لینے والی نصیحت • Powerful Islamic Reminder'
       ],
       hook: language === 'urdu' ? 'یہ بات ضرور سنیں' : 'Listen To This Reminder',
-      topFont: language === 'arabic' ? 'arabic' : language === 'english' ? 'english_bold' : 'urdu',
-      bottomFont: language === 'english' ? 'english_clean' : 'urdu'
+      topFont:
+        language === 'arabic'
+          ? 'arabic'
+          : language === 'english' || language === 'hindi'
+          ? 'english_bold'
+          : 'urdu',
+      bottomFont: language === 'english' || language === 'hindi' ? 'english_clean' : 'urdu'
     };
   }
 
@@ -350,6 +381,8 @@ function getLocalTemplateHeadlines(
     const urduTop = isPol
       ? 'سیاسی منظرنامے میں بڑا موڑ — اہم بیان آگیا'
       : 'بریکنگ نیوز • انتہائی اہم خبر سامنے آگئی';
+    const punjabiTop = isPol ? 'سیاست وچ وڈا موڑ — اہم خبر' : 'وڈی خبر • پورا سچ سامنے آگیا';
+    const hindiTop = isPol ? 'बड़ी राजनीतिक खबर — मुख्य बयान' : 'ब्रेकिंग न्यूज़ • अभी की बड़ी खबर';
     const engTop = isPol
       ? `POLITICAL UPDATE: ${topic.toUpperCase()}`
       : `BREAKING NEWS: ${topic.toUpperCase()}`;
@@ -358,6 +391,10 @@ function getLocalTemplateHeadlines(
       topText:
         language === 'urdu'
           ? urduTop
+          : language === 'punjabi'
+          ? punjabiTop
+          : language === 'hindi'
+          ? hindiTop
           : language === 'arabic'
           ? 'عَاجِل • تَطَوُّرَاتٌ هَامَّةٌ الْآن'
           : language === 'english'
@@ -367,8 +404,10 @@ function getLocalTemplateHeadlines(
       bottomText:
         language === 'english'
           ? `Full breakdown on ${topic} — Subscribe for verified updates`
+          : language === 'hindi'
+          ? `${topic} पर पूरी रिपोर्ट देखें और शेयर करें`
           : 'مکمل تفصیلات اور اہم تجزیہ دیکھیں • تازہ ترین اپڈیٹس کے لیے فالو کریں',
-      urduHeadline: urduTop,
+      urduHeadline: language === 'punjabi' ? punjabiTop : language === 'hindi' ? hindiTop : urduTop,
       thumbnailText: isPol ? 'BIG POLITICAL SHIFT' : 'BREAKING UPDATE',
       title: `${isPol ? 'Political Analysis' : 'Breaking Update'}: ${topic}`,
       clickbaitTitles: [
@@ -377,26 +416,39 @@ function getLocalTemplateHeadlines(
         'اہم خبر • مکمل سچائی جانیں'
       ],
       hook: isPol ? 'BIG POLITICAL SHIFT' : 'BREAKING UPDATE',
-      topFont: language === 'english' ? 'news_condensed' : language === 'arabic' ? 'arabic' : 'urdu',
-      bottomFont: language === 'english' ? 'english_clean' : 'urdu'
+      topFont:
+        language === 'english' || language === 'hindi'
+          ? 'news_condensed'
+          : language === 'arabic'
+          ? 'arabic'
+          : 'urdu',
+      bottomFont: language === 'english' || language === 'hindi' ? 'english_clean' : 'urdu'
     };
   }
 
   const urduGeneric = 'اہم ترین بات جو ہر کسی کو سننی چاہیے';
+  const punjabiGeneric = 'اہم گل جیڑی ہر کسے نوں سننی چاہیدی اے';
+  const hindiGeneric = 'ज़रूरी बात जो हर किसी को सुननी चाहिए';
   return {
     topTag: template.frame.topBanner.tag || template.label.toUpperCase(),
     topText:
       language === 'urdu'
         ? urduGeneric
+        : language === 'punjabi'
+        ? punjabiGeneric
+        : language === 'hindi'
+        ? hindiGeneric
         : language === 'arabic'
         ? 'لَحْظَةٌ مُلْهِمَةٌ • شَاهِدْ حَتَّى النِّهَايَة'
         : `${topic.toUpperCase()}`,
     bottomTag: template.frame.bottomBanner.tag || 'HIGHLIGHT',
     bottomText:
-      language === 'urdu' || language === 'bilingual'
+      language === 'urdu' || language === 'bilingual' || language === 'punjabi'
         ? 'ویڈیو کو لائک اور شیئر ضرور کریں • Watch Till End'
+        : language === 'hindi'
+        ? 'वीडियो को लाइक और शेयर ज़रूर करें'
         : template.frame.bottomBanner.text || 'Watch until the final 5 seconds',
-    urduHeadline: urduGeneric,
+    urduHeadline: language === 'punjabi' ? punjabiGeneric : language === 'hindi' ? hindiGeneric : urduGeneric,
     thumbnailText: topic.slice(0, 22).toUpperCase(),
     title: `${template.label} | ${topic}`,
     clickbaitTitles: [
@@ -405,8 +457,14 @@ function getLocalTemplateHeadlines(
       `${topic} — The Untold Truth`
     ],
     hook: topic.slice(0, 28) || 'WAIT FOR THIS',
-    topFont: language === 'urdu' ? 'urdu' : language === 'arabic' ? 'arabic' : template.frame.topBanner.fontFamily,
-    bottomFont: language === 'urdu' ? 'urdu' : template.frame.bottomBanner.fontFamily
+    topFont:
+      language === 'urdu' || language === 'punjabi'
+        ? 'urdu'
+        : language === 'arabic'
+        ? 'arabic'
+        : template.frame.topBanner.fontFamily,
+    bottomFont:
+      language === 'urdu' || language === 'punjabi' ? 'urdu' : template.frame.bottomBanner.fontFamily
   };
 }
 
@@ -833,7 +891,7 @@ export async function runMasterAutoEdit(
       description,
       hook,
       hashtags,
-      pacingSummary: `Topic: "${detectedTopic}" · Removed ${totalSilencesRemovedCount} silent pause(s) (${totalSilencesRemovedSec}s), placed ${version1.imageOverlays.length} topic visual(s), synced Urdu/English captions & ${preset.name}.`,
+      pacingSummary: `Topic: "${detectedTopic}" · Removed ${totalSilencesRemovedCount} silent pause(s) (${totalSilencesRemovedSec}s), placed ${version1.imageOverlays.length} topic visual(s), synced ${language} captions & ${preset.name}.`,
       silencesRemovedCount: totalSilencesRemovedCount,
       silencesRemovedSec: totalSilencesRemovedSec,
       scenesDetected,
@@ -882,16 +940,14 @@ export async function runAiCaptions(
   language: HeadlineLanguage = 'bilingual',
   topicHint?: string
 ): Promise<{ captions: CaptionSegment[]; usedGemini: boolean }> {
-  const apiKey = getStoredGeminiKey();
-
   if (clips.length > 0) {
     try {
       const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
         {
           text:
             `Generate 4 to 8 speech-synced captions across 0s to ${totalDurationSec.toFixed(1)}s ` +
-            `for a "${style}" video${topicHint ? ` about "${topicHint}"` : ''} in "${language}" language. ` +
-            `Include both English text and Urdu translation/caption in "urduText" (Arabic/Urdu script). ` +
+            `for a "${style}" video${topicHint ? ` about "${topicHint}"` : ''} in "${language}" language (supports Urdu, English, Punjabi, Arabic, Hindi). ` +
+            `Put primary caption in "text" in ${language} and secondary Urdu/native translation in "urduText" if applicable. ` +
             `Return JSON: {"captions": [{"startSec": number, "endSec": number, "text": string, "urduText": string}]}.`
         }
       ];
@@ -912,7 +968,10 @@ export async function runAiCaptions(
             startSec: Math.max(0, c.startSec),
             endSec: Math.min(totalDurationSec, Math.max(c.startSec + 0.6, c.endSec)),
             text: c.text,
-            urduText: language === 'urdu' || language === 'bilingual' ? c.urduText : undefined
+            urduText:
+              language === 'urdu' || language === 'bilingual' || language === 'punjabi'
+                ? c.urduText || c.text
+                : undefined
           })),
           usedGemini: true
         };
@@ -929,27 +988,50 @@ export async function runAiCaptions(
     const segLen = Math.min(2.5, Math.max(0.9, dur / 2));
     const cleanName = (topicHint || clip.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')).slice(0, 26);
 
-    let line = `Part ${idx + 1}: ${cleanName}`;
+    let engLine = `Part ${idx + 1}: ${cleanName}`;
     let urduLine = 'اس اہم پیغام کو غور سے سنیں';
+    let punjabiLine = 'ایس ضروری گل نوں دھیان نال سنو';
+    let arabicLine = 'اِسْتَمِعْ جَيِّدًا إِلَى هٰذِهِ الرِّسَالَةِ';
+    let hindiLine = `ध्यान से सुनिए: ${cleanName}`;
 
     if (idx === 0) {
       if (style === 'islamic') {
-        line = 'In the name of Allah — Listen closely';
+        engLine = 'In the name of Allah — Listen closely';
         urduLine = 'بِسْمِ اللّٰهِ — یہ اہم بات غور سے سنیں';
+        punjabiLine = 'بِسْمِ اللّٰهِ — دل نوں ہلا دین والی گل';
+        arabicLine = 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ • تَذْكِرَةٌ هَامَّة';
+        hindiLine = 'अल्लाह के नाम से — इस ज़रूरी पैग़ाम को सुनें';
       } else if (style === 'business') {
-        line = `Breaking Update: ${cleanName}`;
+        engLine = `Breaking Update: ${cleanName}`;
         urduLine = 'اہم خبر: مکمل تفصیلات یہاں سنیں';
+        punjabiLine = 'وڈی خبر: پوری تفصیل ایتھے سنو';
+        arabicLine = 'عَاجِل • تَفَاصِيلُ هَامَّةٌ الْآن';
+        hindiLine = `बड़ी खबर: ${cleanName} की पूरी रिपोर्ट`;
       } else {
-        line = `Highlight: ${cleanName}`;
+        engLine = `Highlight: ${cleanName}`;
         urduLine = 'اس ویڈیو کو آخر تک ضرور دیکھیں';
+        punjabiLine = 'ایس ویڈیو نوں آخیر تیکر ویکھو';
+        arabicLine = 'شَاهِدْ هٰذَا الْمَقْطَعَ حَتَّى النِّهَايَة';
+        hindiLine = `इस वीडियो को आख़िर तक ज़रूर देखें`;
       }
     }
+
+    const chosenText =
+      language === 'urdu'
+        ? urduLine
+        : language === 'punjabi'
+        ? punjabiLine
+        : language === 'arabic'
+        ? arabicLine
+        : language === 'hindi'
+        ? hindiLine
+        : engLine;
 
     captions.push({
       id: crypto.randomUUID(),
       startSec: Number(cursor.toFixed(2)),
       endSec: Number(Math.min(cursor + segLen, cursor + dur).toFixed(2)),
-      text: language === 'urdu' ? urduLine : line,
+      text: chosenText,
       urduText: language === 'urdu' || language === 'bilingual' ? urduLine : undefined
     });
     cursor += dur;

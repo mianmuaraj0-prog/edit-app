@@ -12,7 +12,7 @@ import {
   Volume2,
   VolumeX
 } from 'lucide-react';
-import { playSfxNow } from '../engine/audioEngine';
+import { computeAutoDuckGain, playSfxNow } from '../engine/audioEngine';
 import {
   drawEnhancedFrame,
   drawFrameSystem,
@@ -353,13 +353,21 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       audio.src = music.url;
       audio.load();
     }
-    audio.volume = previewMuted ? 0 : music.volume;
+    const activeCaption = captions.some((c) => playheadSec >= c.startSec && playheadSec <= c.endSec);
+    const effectiveVol = computeAutoDuckGain(
+      music.volume,
+      Boolean(enhancements.autoDucking),
+      playheadSec,
+      Boolean(activeSegment?.clip.muted),
+      activeCaption
+    );
+    audio.volume = previewMuted ? 0 : Math.min(1, Math.max(0, effectiveVol));
     if (isPlaying) {
       audio.play().catch(() => undefined);
     } else {
       audio.pause();
     }
-  }, [music, isPlaying, previewMuted]);
+  }, [music, isPlaying, previewMuted, playheadSec, captions, enhancements.autoDucking, activeSegment]);
 
   // Render Canvas Loop
   useEffect(() => {
@@ -372,14 +380,14 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
 
       const canvas = canvasRef.current;
       const video = videoRef.current;
-      if (canvas && activeSegment) {
+      if (canvas) {
         const ctx = canvas.getContext('2d');
         const cw = canvas.width;
         const ch = canvas.height;
         if (ctx) {
           drawTemplateBackground(ctx, video, cw, ch, background, bgImageElRef.current);
 
-          if (video && video.readyState >= 2) {
+          if (activeSegment && video && video.readyState >= 2) {
             drawEnhancedFrame(
               ctx,
               video,
@@ -394,6 +402,22 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
               background,
               selectedItem?.kind === 'videoBox'
             );
+          } else if (!activeSegment) {
+            const box = getVideoBoxRect(cw, ch, background);
+            ctx.save();
+            ctx.fillStyle = 'rgba(15, 20, 32, 0.86)';
+            ctx.strokeStyle = selectedItem?.kind === 'videoBox' ? '#ff5e3a' : 'rgba(123, 136, 255, 0.5)';
+            ctx.lineWidth = selectedItem?.kind === 'videoBox' ? 4 : 2;
+            ctx.setLineDash([10, 8]);
+            ctx.fillRect(box.boxX, box.boxY, box.boxW, box.boxH);
+            ctx.strokeRect(box.boxX, box.boxY, box.boxW, box.boxH);
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#9aa5be';
+            ctx.font = '600 24px "Plus Jakarta Sans", system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('Video Area (Drag or Upload Clip)', box.boxX + box.boxW / 2, box.boxY + box.boxH / 2);
+            ctx.restore();
           }
 
           drawVideoOverlays(
@@ -700,6 +724,8 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   const resLabel =
     quality === '4k'
       ? `${spec.width4k}×${spec.height4k}`
+      : quality === 'qhd'
+      ? `${spec.widthQhd}×${spec.heightQhd}`
       : quality === 'fhd'
       ? `${spec.widthFhd}×${spec.heightFhd}`
       : `${spec.widthHd}×${spec.heightHd}`;

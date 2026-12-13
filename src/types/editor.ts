@@ -1,5 +1,5 @@
 export type TargetPlatform = 'reels' | 'tiktok' | 'shorts' | 'facebook' | 'youtube';
-export type ExportQuality = 'hd' | 'fhd' | '4k';
+export type ExportQuality = 'hd' | 'fhd' | 'qhd' | '4k';
 
 export interface PlatformSpec {
   id: TargetPlatform;
@@ -11,6 +11,8 @@ export interface PlatformSpec {
   heightHd: number;
   widthFhd: number;
   heightFhd: number;
+  widthQhd: number;
+  heightQhd: number;
   width4k: number;
   height4k: number;
   maxRecommendedSec: number;
@@ -28,10 +30,12 @@ export const PLATFORM_SPECS: Record<TargetPlatform, PlatformSpec> = {
     heightHd: 1280,
     widthFhd: 1080,
     heightFhd: 1920,
+    widthQhd: 1440,
+    heightQhd: 2560,
     width4k: 2160,
     height4k: 3840,
     maxRecommendedSec: 60,
-    hint: '9:16 vertical · Custom frame, banners, Urdu/English captions & B-roll'
+    hint: '9:16 vertical · Custom frame, banners, captions & B-roll'
   },
   tiktok: {
     id: 'tiktok',
@@ -43,6 +47,8 @@ export const PLATFORM_SPECS: Record<TargetPlatform, PlatformSpec> = {
     heightHd: 1280,
     widthFhd: 1080,
     heightFhd: 1920,
+    widthQhd: 1440,
+    heightQhd: 2560,
     width4k: 2160,
     height4k: 3840,
     maxRecommendedSec: 60,
@@ -58,6 +64,8 @@ export const PLATFORM_SPECS: Record<TargetPlatform, PlatformSpec> = {
     heightHd: 1280,
     widthFhd: 1080,
     heightFhd: 1920,
+    widthQhd: 1440,
+    heightQhd: 2560,
     width4k: 2160,
     height4k: 3840,
     maxRecommendedSec: 58,
@@ -73,10 +81,12 @@ export const PLATFORM_SPECS: Record<TargetPlatform, PlatformSpec> = {
     heightHd: 1280,
     widthFhd: 1080,
     heightFhd: 1920,
+    widthQhd: 1440,
+    heightQhd: 2560,
     width4k: 2160,
     height4k: 3840,
     maxRecommendedSec: 90,
-    hint: '9:16 vertical · High readability banners & Urdu/English subtitles'
+    hint: '9:16 vertical · High readability banners & multi-language subtitles'
   },
   youtube: {
     id: 'youtube',
@@ -88,10 +98,12 @@ export const PLATFORM_SPECS: Record<TargetPlatform, PlatformSpec> = {
     heightHd: 720,
     widthFhd: 1920,
     heightFhd: 1080,
+    widthQhd: 2560,
+    heightQhd: 1440,
     width4k: 3840,
     height4k: 2160,
     maxRecommendedSec: 600,
-    hint: '16:9 widescreen · Studio broadcast frame & 4K export ready'
+    hint: '16:9 widescreen · Studio broadcast frame & up to 4K export'
   }
 };
 
@@ -113,7 +125,7 @@ export type EditorStyleMode =
   | 'funny'
   | 'gaming';
 
-export type HeadlineLanguage = 'bilingual' | 'urdu' | 'arabic' | 'english';
+export type HeadlineLanguage = 'bilingual' | 'urdu' | 'english' | 'punjabi' | 'arabic' | 'hindi';
 
 export type FontFamilyKey =
   | 'urdu'
@@ -290,12 +302,15 @@ export interface FrameSystemConfig {
 export type CaptionPresetStyle =
   | 'capcut_box'
   | 'tiktok_pop'
-  | 'karaoke_glow'
-  | 'urdu_gold'
-  | 'minimal_clean';
+  | 'news_ticker'
+  | 'islamic_gold'
+  | 'podcast_glow';
+
+export type CaptionAnimationStyle = 'pop' | 'slideUp' | 'karaoke' | 'typewriter' | 'none';
 
 export interface CaptionStyleConfig {
   preset: CaptionPresetStyle;
+  animation: CaptionAnimationStyle;
   fontFamily: FontFamilyKey;
   fontSize: number;
   color: string;
@@ -308,6 +323,7 @@ export interface CaptionStyleConfig {
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyleConfig = {
   preset: 'capcut_box',
+  animation: 'pop',
   fontFamily: 'urdu',
   fontSize: 26,
   color: '#ffffff',
@@ -335,14 +351,37 @@ export interface SavedReelTemplate {
   background: BackgroundConfig;
 }
 
+export type OAuthProvider = 'google' | 'facebook' | 'tiktok' | 'email';
+
 export interface UserProfile {
   id: string;
   name: string;
   email: string;
   avatarUrl?: string;
-  provider: 'google' | 'email';
+  provider: OAuthProvider;
   emailVerified: boolean;
   verificationCode?: string;
+  tiktokOpenId?: string;
+  tiktokAccessToken?: string;
+  facebookUserId?: string;
+  createdAt: number;
+}
+
+export interface UserSettings {
+  defaultPlatform: TargetPlatform;
+  defaultQuality: ExportQuality;
+  defaultLanguage: HeadlineLanguage;
+  autoDucking: boolean;
+  burnCaptionsByDefault: boolean;
+}
+
+export interface TikTokMediaItem {
+  id: string;
+  title: string;
+  coverImageUrl?: string;
+  shareUrl?: string;
+  embedLink?: string;
+  durationSec: number;
   createdAt: number;
 }
 
@@ -459,6 +498,8 @@ export interface TopicVisualSuggestion {
   sourceLabel: string;
   suggestedStartSec: number;
   suggestedEndSec: number;
+  status?: 'pending' | 'approved' | 'rejected';
+  alternates?: Array<{ title: string; url: string; sourceLabel: string }>;
 }
 
 export interface ReelTemplateSpec {
@@ -1152,6 +1193,9 @@ export interface AiEnhancementSettings {
   autoCutSilence: boolean;
   autoColorGrade: boolean;
   autoAudioCleanup: boolean;
+  noiseReduction: boolean;
+  voiceIsolation: boolean;
+  autoDucking: boolean;
   autoFaceFocus: boolean;
   motionBlur: boolean;
   shakeEffect: boolean;

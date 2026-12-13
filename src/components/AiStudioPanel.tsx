@@ -8,8 +8,10 @@ import {
   ImagePlus,
   Languages,
   Layers,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   VolumeX,
   Wand2
 } from 'lucide-react';
@@ -64,6 +66,8 @@ interface AiStudioPanelProps {
   onRunMasterAutoEdit: () => void;
   onSelectReelVersion: (versionId: string) => void;
   onPlaceSuggestedVisual: (sv: TopicVisualSuggestion) => void;
+  onReplaceSuggestedVisual?: (id: string) => void;
+  onRemoveSuggestedVisual?: (id: string) => void;
   onRunHighlightDetection: () => void;
   onTrimToHighlight: (h: HighlightSegment) => void;
   onRunCopyrightCheck: () => void;
@@ -88,15 +92,18 @@ const PARTICLE_OPTIONS: Array<{ id: ParticleEffectType; label: string }> = [
 
 const LANGUAGE_OPTIONS: Array<{ id: HeadlineLanguage; label: string }> = [
   { id: 'bilingual', label: 'Urdu + English' },
-  { id: 'urdu', label: 'Urdu Only' },
+  { id: 'urdu', label: 'Urdu' },
+  { id: 'english', label: 'English' },
+  { id: 'punjabi', label: 'Punjabi' },
   { id: 'arabic', label: 'Arabic' },
-  { id: 'english', label: 'English' }
+  { id: 'hindi', label: 'Hindi' }
 ];
 
 const QUALITY_OPTIONS: Array<{ id: ExportQuality; label: string }> = [
-  { id: 'hd', label: 'HD 720p' },
-  { id: 'fhd', label: 'Full HD 1080p' },
-  { id: '4k', label: '4K 2160p' }
+  { id: 'hd', label: '720p' },
+  { id: 'fhd', label: '1080p' },
+  { id: 'qhd', label: '1440p' },
+  { id: '4k', label: '4K' }
 ];
 
 export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
@@ -130,6 +137,8 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   onRunMasterAutoEdit,
   onSelectReelVersion,
   onPlaceSuggestedVisual,
+  onReplaceSuggestedVisual,
+  onRemoveSuggestedVisual,
   onRunHighlightDetection,
   onTrimToHighlight,
   onRunCopyrightCheck,
@@ -416,19 +425,75 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
             </div>
 
             {aiSummary.suggestedVisuals.length > 0 && (
-              <div className="wrap-row" style={{ marginTop: 2 }}>
-                {aiSummary.suggestedVisuals.map((sv) => (
-                  <button
-                    key={sv.id}
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => onPlaceSuggestedVisual(sv)}
-                    style={{ minHeight: 30, padding: '4px 9px', fontSize: 11 }}
-                  >
-                    <ImagePlus size={12} style={{ color: 'var(--safe)' }} />
-                    + {sv.title}
-                  </button>
-                ))}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text)' }}>
+                  AI Visual Assistant (Approve, Replace, or Remove)
+                </div>
+                {aiSummary.suggestedVisuals
+                  .filter((sv) => sv.status !== 'rejected')
+                  .map((sv) => (
+                    <div
+                      key={sv.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '6px 8px',
+                        borderRadius: 9,
+                        background: 'var(--surface-3)',
+                        border: sv.status === 'approved' ? '1px solid var(--safe)' : '1px solid var(--border)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                        <img
+                          src={sv.url}
+                          alt={sv.title}
+                          style={{ width: 42, height: 28, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 11, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {sv.title}
+                          </div>
+                          <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                            {sv.sourceLabel} · {sv.status === 'approved' ? 'Approved on Timeline' : 'Pending Approval'}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => onPlaceSuggestedVisual(sv)}
+                          style={{ minHeight: 28, padding: '3px 8px', fontSize: 11 }}
+                        >
+                          <ImagePlus size={11} /> {sv.status === 'approved' ? 'Add Again' : 'Approve'}
+                        </button>
+                        {onReplaceSuggestedVisual && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            onClick={() => onReplaceSuggestedVisual(sv.id)}
+                            title="Swap with alternate visual"
+                            style={{ minHeight: 28, padding: '3px 7px', fontSize: 11 }}
+                          >
+                            <RefreshCw size={11} />
+                          </button>
+                        )}
+                        {onRemoveSuggestedVisual && (
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            onClick={() => onRemoveSuggestedVisual(sv.id)}
+                            title="Remove suggestion"
+                            style={{ minHeight: 28, padding: '3px 7px', fontSize: 11 }}
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
               </div>
             )}
           </div>

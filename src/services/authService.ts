@@ -1,7 +1,9 @@
 import {
   ExportHistoryItem,
   SavedProjectSnapshot,
-  UserProfile
+  TikTokMediaItem,
+  UserProfile,
+  UserSettings
 } from '../types/editor';
 import {
   sendPasswordResetEmail,
@@ -18,8 +20,21 @@ interface StoredCredentialUser {
 const USERS_DB_KEY = 'clipcraft_users_db_v1';
 const SESSION_USER_KEY = 'clipcraft_active_user_v1';
 const GOOGLE_CLIENT_ID_KEY = 'clipcraft_google_client_id_v1';
+const FACEBOOK_APP_ID_KEY = 'clipcraft_facebook_app_id_v1';
+const TIKTOK_CLIENT_KEY_STORAGE = 'clipcraft_tiktok_client_key_v1';
+const TIKTOK_PKCE_VERIFIER_KEY = 'clipcraft_tiktok_pkce_verifier_v1';
+const TIKTOK_OAUTH_STATE_KEY = 'clipcraft_tiktok_oauth_state_v1';
 const PROJECTS_PREFIX = 'clipcraft_projects_v1_';
 const EXPORTS_PREFIX = 'clipcraft_exports_v1_';
+const SETTINGS_PREFIX = 'clipcraft_settings_v1_';
+
+export const DEFAULT_USER_SETTINGS: UserSettings = {
+  defaultPlatform: 'reels',
+  defaultQuality: 'fhd',
+  defaultLanguage: 'bilingual',
+  autoDucking: true,
+  burnCaptionsByDefault: true
+};
 
 function loadUsersMap(): Record<string, StoredCredentialUser> {
   try {
@@ -77,6 +92,50 @@ export function setStoredGoogleClientId(clientId: string) {
       window.localStorage.setItem(GOOGLE_CLIENT_ID_KEY, clientId.trim());
     } else {
       window.localStorage.removeItem(GOOGLE_CLIENT_ID_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function getStoredFacebookAppId(): string {
+  const envId = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_FACEBOOK_APP_ID;
+  if (envId && envId.trim()) return envId.trim();
+  try {
+    return window.localStorage.getItem(FACEBOOK_APP_ID_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredFacebookAppId(appId: string) {
+  try {
+    if (appId.trim()) {
+      window.localStorage.setItem(FACEBOOK_APP_ID_KEY, appId.trim());
+    } else {
+      window.localStorage.removeItem(FACEBOOK_APP_ID_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function getStoredTikTokClientKey(): string {
+  const envKey = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_TIKTOK_CLIENT_KEY;
+  if (envKey && envKey.trim()) return envKey.trim();
+  try {
+    return window.localStorage.getItem(TIKTOK_CLIENT_KEY_STORAGE) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredTikTokClientKey(clientKey: string) {
+  try {
+    if (clientKey.trim()) {
+      window.localStorage.setItem(TIKTOK_CLIENT_KEY_STORAGE, clientKey.trim());
+    } else {
+      window.localStorage.removeItem(TIKTOK_CLIENT_KEY_STORAGE);
     }
   } catch {
     // ignore
@@ -289,9 +348,228 @@ export function signOutUser() {
   setActiveUser(null);
 }
 
-// Per-user Project & Export Storage
+// Facebook JS SDK Sign-In (requires Facebook App ID)
+interface FacebookSdkWindow {
+  FB?: {
+    init: (opts: { appId: string; cookie?: boolean; xfbml?: boolean; version: string }) => void;
+    login: (
+      cb: (resp: { authResponse?: { accessToken: string; userID: string } }) => void,
+      opts?: { scope?: string }
+    ) => void;
+    api: (
+      path: string,
+      params: { fields: string },
+      cb: (profile: { id?: string; name?: string; email?: string; picture?: { data?: { url?: string } } }) => void
+    ) => void;
+  };
+}
+
+function loadFacebookSdkScript(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const w = window as unknown as FacebookSdkWindow;
+    if (w.FB) {
+      resolve();
+      return;
+    }
+    const existing = document.querySelector('script[data-clipcraft-fb="1"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve());
+      existing.addEventListener('error', () => reject(new Error('Failed to load Facebook SDK.')));
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://connect.facebook.net/en_US/sdk.js';
+    script.async = true;
+    script.defer = true;
+    script.dataset.clipcraftFb = '1';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Could not load Facebook SDK (check internet connection).'));
+    document.head.appendChild(script);
+  });
+}
+
+export async function signInWithFacebook(appIdInput?: string): Promise<UserProfile> {
+  const appId = (appIdInput || getStoredFacebookAppId()).trim();
+  if (!appId) {
+    throw new Error('Configure VITE_FACEBOOK_APP_ID or paste your Facebook App ID first.');
+  }
+  await loadFacebookSdkScript();
+  const w = window as unknown as FacebookSdkWindow;
+  if (!w.FB) {
+    throw new Error('Facebook SDK did not initialize.');
+  }
+  w.FB.init({ appId, cookie: true, xfbml: false, version: 'v19.0' });
+
+  return new Promise<UserProfile>((resolve, reject) => {
+    w.FB!.login(
+      (loginResp) => {
+        if (!loginResp.authResponse) {
+          reject(new Error('Facebook login was cancelled or not authorized.'));
+          return;
+        }
+        const fbUserId = loginResp.authResponse.userID;
+        w.FB!.api('/me', { fields: 'id,name,email,picture.type(large)' }, (fbUser) => {
+          const email = (fbUser.email || `fb_${fbUserId}@facebook.user`).toLowerCase();
+          const db = loadUsersMap();
+          const existing = db[email];
+          const profile: UserProfile = {
+            id: existing?.profile.id || `fb-${fbUser.id || fbUserId}`,
+            name: fbUser.name || existing?.profile.name || 'Facebook Creator',
+            email,
+            avatarUrl: fbUser.picture?.data?.url || existing?.profile.avatarUrl,
+            provider: 'facebook',
+            facebookUserId: fbUser.id || fbUserId,
+            emailVerified: Boolean(fbUser.email),
+            createdAt: existing?.profile.createdAt || Date.now()
+          };
+          db[email] = { ...(existing || {}), profile };
+          saveUsersMap(db);
+          setActiveUser(profile);
+          resolve(profile);
+        });
+      },
+      { scope: 'public_profile,email' }
+    );
+  });
+}
+
+// TikTok OAuth 2.0 PKCE + Display API Integration
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export async function startTikTokOAuth(clientKeyInput?: string): Promise<void> {
+  const clientKey = (clientKeyInput || getStoredTikTokClientKey()).trim();
+  if (!clientKey) {
+    throw new Error('Configure VITE_TIKTOK_CLIENT_KEY or paste your TikTok Client Key first.');
+  }
+  const verifierBytes = new Uint8Array(32);
+  crypto.getRandomValues(verifierBytes);
+  const codeVerifier = toBase64Url(verifierBytes);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
+  const codeChallenge = toBase64Url(new Uint8Array(digest));
+  const state = crypto.randomUUID();
+
+  window.sessionStorage.setItem(TIKTOK_PKCE_VERIFIER_KEY, codeVerifier);
+  window.sessionStorage.setItem(TIKTOK_OAUTH_STATE_KEY, state);
+
+  const redirectUri = `${window.location.origin}/`;
+  const params = new URLSearchParams({
+    client_key: clientKey,
+    scope: 'user.info.basic,video.list',
+    response_type: 'code',
+    redirect_uri: redirectUri,
+    state,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256'
+  });
+
+  window.location.href = `https://www.tiktok.com/v2/auth/authorize/?${params.toString()}`;
+}
+
+export async function completeTikTokOAuthFromCallback(): Promise<UserProfile | null> {
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get('code');
+  const state = url.searchParams.get('state');
+  const expectedState = window.sessionStorage.getItem(TIKTOK_OAUTH_STATE_KEY);
+  const codeVerifier = window.sessionStorage.getItem(TIKTOK_PKCE_VERIFIER_KEY);
+
+  if (!code || !state || !expectedState || state !== expectedState || !codeVerifier) {
+    return null;
+  }
+
+  // Clean URL parameters promptly
+  url.searchParams.delete('code');
+  url.searchParams.delete('state');
+  url.searchParams.delete('scopes');
+  window.history.replaceState({}, '', url.pathname + url.search);
+  window.sessionStorage.removeItem(TIKTOK_OAUTH_STATE_KEY);
+  window.sessionStorage.removeItem(TIKTOK_PKCE_VERIFIER_KEY);
+
+  const resp = await fetch('/api/tiktok-oauth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      code,
+      redirectUri: `${window.location.origin}/`,
+      codeVerifier,
+      clientKey: getStoredTikTokClientKey()
+    })
+  });
+
+  const data = (await resp.json()) as {
+    ok?: boolean;
+    error?: string;
+    accessToken?: string;
+    openId?: string;
+    displayName?: string;
+    avatarUrl?: string;
+  };
+
+  if (!resp.ok || !data.ok || !data.accessToken) {
+    throw new Error(data.error || 'TikTok sign-in could not be completed.');
+  }
+
+  const pseudoEmail = `tiktok_${data.openId || crypto.randomUUID().slice(0, 8)}@tiktok.creator`;
+  const db = loadUsersMap();
+  const existing = db[pseudoEmail];
+  const profile: UserProfile = {
+    id: existing?.profile.id || `tiktok-${data.openId || crypto.randomUUID()}`,
+    name: data.displayName || 'TikTok Creator',
+    email: pseudoEmail,
+    avatarUrl: data.avatarUrl || existing?.profile.avatarUrl,
+    provider: 'tiktok',
+    emailVerified: true,
+    tiktokOpenId: data.openId,
+    tiktokAccessToken: data.accessToken,
+    createdAt: existing?.profile.createdAt || Date.now()
+  };
+
+  db[pseudoEmail] = { ...(existing || {}), profile };
+  saveUsersMap(db);
+  setActiveUser(profile);
+  return profile;
+}
+
+export async function fetchTikTokMediaLibrary(accessToken: string): Promise<TikTokMediaItem[]> {
+  const resp = await fetch('/api/tiktok-media', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessToken, maxCount: 12 })
+  });
+  const data = (await resp.json()) as { ok?: boolean; items?: TikTokMediaItem[]; error?: string };
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.error || 'Could not load TikTok media library.');
+  }
+  return data.items || [];
+}
+
+// Per-user Project, Export & Settings Storage
 function userKey(prefix: string, userId?: string): string {
   return `${prefix}${userId || 'guest'}`;
+}
+
+export function loadUserSettings(userId?: string): UserSettings {
+  try {
+    const raw = window.localStorage.getItem(userKey(SETTINGS_PREFIX, userId));
+    if (!raw) return { ...DEFAULT_USER_SETTINGS };
+    return { ...DEFAULT_USER_SETTINGS, ...(JSON.parse(raw) as Partial<UserSettings>) };
+  } catch {
+    return { ...DEFAULT_USER_SETTINGS };
+  }
+}
+
+export function saveUserSettings(settings: UserSettings, userId?: string): UserSettings {
+  try {
+    window.localStorage.setItem(userKey(SETTINGS_PREFIX, userId), JSON.stringify(settings));
+  } catch {
+    // ignore
+  }
+  return settings;
 }
 
 export function loadSavedProjects(userId?: string): SavedProjectSnapshot[] {

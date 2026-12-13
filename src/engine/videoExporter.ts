@@ -19,7 +19,7 @@ import {
   VideoOverlayClip
 } from '../types/editor';
 import { getEffectiveClipDuration } from '../utils/formatters';
-import { connectVoiceCleanupChain, playSfxNow } from './audioEngine';
+import { computeAutoDuckGain, connectVoiceCleanupChain, playSfxNow } from './audioEngine';
 import {
   drawEnhancedFrame,
   drawFrameSystem,
@@ -93,9 +93,21 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
 
   const spec = PLATFORM_SPECS[platform];
   const renderW =
-    quality === '4k' ? spec.width4k : quality === 'fhd' ? spec.widthFhd : spec.widthHd;
+    quality === '4k'
+      ? spec.width4k
+      : quality === 'qhd'
+      ? spec.widthQhd
+      : quality === 'fhd'
+      ? spec.widthFhd
+      : spec.widthHd;
   const renderH =
-    quality === '4k' ? spec.height4k : quality === 'fhd' ? spec.heightFhd : spec.heightHd;
+    quality === '4k'
+      ? spec.height4k
+      : quality === 'qhd'
+      ? spec.heightQhd
+      : quality === 'fhd'
+      ? spec.heightFhd
+      : spec.heightHd;
 
   const canvas = document.createElement('canvas');
   canvas.width = renderW;
@@ -153,13 +165,14 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
   const audioDest = audioCtx.createMediaStreamDestination();
 
   let musicEl: HTMLAudioElement | null = null;
+  let musicGain: GainNode | null = null;
   if (music) {
     musicEl = new Audio(music.url);
     musicEl.loop = true;
     musicEl.crossOrigin = 'anonymous';
     musicEl.currentTime = music.startOffsetSec;
     const musicSource = audioCtx.createMediaElementSource(musicEl);
-    const musicGain = audioCtx.createGain();
+    musicGain = audioCtx.createGain();
     musicGain.gain.value = music.volume;
     musicSource.connect(musicGain);
     musicGain.connect(audioDest);
@@ -181,7 +194,13 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
   const mimeType = preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
 
   const videoBitsPerSecond =
-    quality === '4k' ? 14_000_000 : quality === 'fhd' ? 6_000_000 : 3_000_000;
+    quality === '4k'
+      ? 14_000_000
+      : quality === 'qhd'
+      ? 10_000_000
+      : quality === 'fhd'
+      ? 6_000_000
+      : 3_000_000;
 
   const recorder = new MediaRecorder(combinedStream, {
     mimeType,
@@ -225,7 +244,11 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
           audioCtx,
           srcNode,
           audioDest,
-          enhancements.autoAudioCleanup,
+          {
+            noiseReduction: enhancements.noiseReduction ?? enhancements.autoAudioCleanup,
+            voiceEnhancement: enhancements.autoAudioCleanup,
+            voiceIsolation: Boolean(enhancements.voiceIsolation)
+          },
           clip.muted ? 0 : clip.volume
         );
       } catch {
@@ -281,6 +304,18 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
               triggeredSfx.add(sfx.id);
               playSfxNow(audioCtx, sfx.type, sfx.volume, audioDest);
             }
+          }
+
+          if (music && musicGain) {
+            const hasSpeech = captions.some((c) => globalTime >= c.startSec && globalTime <= c.endSec);
+            const targetGain = computeAutoDuckGain(
+              music.volume,
+              Boolean(enhancements.autoDucking),
+              globalTime,
+              clip.muted,
+              hasSpeech
+            );
+            musicGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.08);
           }
 
           drawTemplateBackground(ctx, videoEl, renderW, renderH, background, bgImageEl);

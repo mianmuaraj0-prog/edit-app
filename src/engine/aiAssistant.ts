@@ -178,11 +178,19 @@ function runDeterministicAssistant(command: string): AssistantActionResult {
     res.triggerCaptions = true;
     if (/urdu|اردو/.test(c)) {
       res.setLanguage = 'urdu';
-      res.captionStylePatch = { fontFamily: 'urdu', preset: 'urdu_gold', color: '#fde68a' };
+      res.captionStylePatch = { fontFamily: 'urdu', preset: 'islamic_gold', color: '#fde68a' };
       actionsTaken.push('Auto Urdu captions');
+    } else if (/punjabi|پنجابی|ਪੰਜਾਬੀ/.test(c)) {
+      res.setLanguage = 'punjabi';
+      res.captionStylePatch = { fontFamily: 'urdu', preset: 'tiktok_pop', color: '#ffffff' };
+      actionsTaken.push('Auto Punjabi captions');
+    } else if (/hindi|ہندی|हिन्दी/.test(c)) {
+      res.setLanguage = 'hindi';
+      res.captionStylePatch = { fontFamily: 'english_bold', preset: 'capcut_box', color: '#ffffff' };
+      actionsTaken.push('Auto Hindi captions');
     } else if (/arabic|arabi|عربی/.test(c)) {
       res.setLanguage = 'arabic';
-      res.captionStylePatch = { fontFamily: 'arabic' };
+      res.captionStylePatch = { fontFamily: 'arabic', preset: 'islamic_gold' };
       actionsTaken.push('Auto Arabic captions');
     } else if (/english/.test(c)) {
       res.setLanguage = 'english';
@@ -252,7 +260,7 @@ export async function interpretAssistantCommand(
           `{"reply": string, "setTemplate"?: "islamic_lecture"|"breaking_news"|"political_news"|"podcast"|"youtube_shorts"|"facebook_reels"|"instagram_reels"|"tiktok_reels", ` +
           `"setStyle"?: "islamic"|"business"|"cinematic"|"vlog"|"funny"|"gaming", ` +
           `"setPlatform"?: "reels"|"tiktok"|"shorts"|"facebook"|"youtube", ` +
-          `"setLanguage"?: "bilingual"|"urdu"|"arabic"|"english", ` +
+          `"setLanguage"?: "bilingual"|"urdu"|"english"|"punjabi"|"arabic"|"hindi", ` +
           `"bannerBgColor"?: hexString, "topText"?: string, "bottomText"?: string, "stretchBanners"?: boolean, ` +
           `"topicToPlace"?: string, "triggerAutoEdit"?: boolean, "triggerCaptions"?: boolean}.`
       }

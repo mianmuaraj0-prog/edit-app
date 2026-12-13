@@ -14,12 +14,14 @@ import {
   Zap
 } from 'lucide-react';
 import {
+  CaptionAnimationStyle,
   CaptionPresetStyle,
   CaptionSegment,
   CaptionStyleConfig,
   CustomFontAsset,
   FONT_FAMILIES,
   FontFamilyKey,
+  HeadlineLanguage,
   ImageOverlay,
   MotionGraphicItem,
   MotionGraphicType,
@@ -33,6 +35,8 @@ import { StepperControl } from './StepperControl';
 
 interface TextAndCaptionsPanelProps {
   section?: 'text' | 'captions' | 'overlays' | 'all';
+  headlineLanguage?: HeadlineLanguage;
+  onSelectLanguage?: (lang: HeadlineLanguage) => void;
   totalDurationSec: number;
   playheadSec: number;
   overlays: TextOverlay[];
@@ -88,11 +92,28 @@ const TEXT_ANIMS: Array<{ id: TextAnimationType; label: string }> = [
 ];
 
 const CAPTION_PRESETS: Array<{ id: CaptionPresetStyle; label: string }> = [
-  { id: 'capcut_box', label: 'CapCut Box' },
-  { id: 'tiktok_pop', label: 'TikTok Pop' },
-  { id: 'karaoke_glow', label: 'Karaoke Coral' },
-  { id: 'urdu_gold', label: 'Urdu Gold' },
-  { id: 'minimal_clean', label: 'Clean Outline' }
+  { id: 'capcut_box', label: 'CapCut' },
+  { id: 'tiktok_pop', label: 'TikTok' },
+  { id: 'news_ticker', label: 'News' },
+  { id: 'islamic_gold', label: 'Islamic' },
+  { id: 'podcast_glow', label: 'Podcast' }
+];
+
+const CAPTION_ANIMS: Array<{ id: CaptionAnimationStyle; label: string }> = [
+  { id: 'pop', label: 'Pop' },
+  { id: 'slideUp', label: 'Slide Up' },
+  { id: 'karaoke', label: 'Karaoke Highlight' },
+  { id: 'typewriter', label: 'Typewriter' },
+  { id: 'none', label: 'Static' }
+];
+
+const CAPTION_LANGUAGES: Array<{ id: HeadlineLanguage; label: string }> = [
+  { id: 'urdu', label: 'Urdu' },
+  { id: 'english', label: 'English' },
+  { id: 'punjabi', label: 'Punjabi' },
+  { id: 'arabic', label: 'Arabic' },
+  { id: 'hindi', label: 'Hindi' },
+  { id: 'bilingual', label: 'Urdu + English' }
 ];
 
 const MOTION_PRESETS: Array<{ type: MotionGraphicType; label: string; color: string }> = [
@@ -105,6 +126,8 @@ const MOTION_PRESETS: Array<{ type: MotionGraphicType; label: string; color: str
 
 export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
   section = 'all',
+  headlineLanguage = 'bilingual',
+  onSelectLanguage,
   totalDurationSec,
   playheadSec,
   overlays,
@@ -804,7 +827,7 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                 <Captions size={16} style={{ color: 'var(--indigo)' }} />
-                <h3 style={{ fontSize: 15 }}>CapCut &amp; TikTok Captions</h3>
+                <h3 style={{ fontSize: 15 }}>Caption Style, Animation &amp; Language</h3>
               </div>
               <button
                 type="button"
@@ -812,21 +835,58 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
                 onClick={() => fontInputRef.current?.click()}
                 style={{ minHeight: 32, padding: '4px 9px', fontSize: 11 }}
               >
-                <Upload size={12} /> Import Font
+                <Upload size={12} /> Import Font (.ttf)
               </button>
             </div>
 
-            <div className="wrap-row">
-              {CAPTION_PRESETS.map((cp) => (
-                <button
-                  key={cp.id}
-                  type="button"
-                  className={`chip ${captionStyle.preset === cp.id ? 'active' : ''}`}
-                  onClick={() => onUpdateCaptionStyle({ preset: cp.id })}
-                >
-                  {cp.label}
-                </button>
-              ))}
+            {onSelectLanguage && (
+              <div>
+                <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>Language</div>
+                <div className="wrap-row">
+                  {CAPTION_LANGUAGES.map((lang) => (
+                    <button
+                      key={lang.id}
+                      type="button"
+                      className={`chip indigo ${headlineLanguage === lang.id ? 'active' : ''}`}
+                      onClick={() => onSelectLanguage(lang.id)}
+                    >
+                      {lang.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>Style Preset</div>
+              <div className="wrap-row">
+                {CAPTION_PRESETS.map((cp) => (
+                  <button
+                    key={cp.id}
+                    type="button"
+                    className={`chip ${captionStyle.preset === cp.id ? 'active' : ''}`}
+                    onClick={() => onUpdateCaptionStyle({ preset: cp.id })}
+                  >
+                    {cp.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>Animation</div>
+              <div className="wrap-row">
+                {CAPTION_ANIMS.map((an) => (
+                  <button
+                    key={an.id}
+                    type="button"
+                    className={`chip indigo ${captionStyle.animation === an.id ? 'active' : ''}`}
+                    onClick={() => onUpdateCaptionStyle({ animation: an.id })}
+                  >
+                    {an.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="wrap-row">
@@ -894,7 +954,7 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
 
           <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-              <h3 style={{ fontSize: 15 }}>Urdu / English / Arabic Subtitles</h3>
+              <h3 style={{ fontSize: 15 }}>Urdu · English · Punjabi · Arabic · Hindi Subtitles</h3>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button
                   type="button"

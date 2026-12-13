@@ -861,8 +861,8 @@ export function drawOverlaysCaptionsAndBar(
       (c) => globalTimeSec >= c.startSec && globalTimeSec <= c.endSec
     );
     if (activeCaption) {
-      const displayLine = activeCaption.urduText || activeCaption.text;
-      const isRtl = hasRtlChars(displayLine);
+      const rawLine = activeCaption.urduText || activeCaption.text;
+      const isRtl = hasRtlChars(rawLine);
       const fontSpec = resolveFontSpec(
         isRtl && captionStyle.fontFamily !== 'arabic' && !customFonts.some((f) => f.id === captionStyle.fontFamily)
           ? 'urdu'
@@ -870,13 +870,30 @@ export function drawOverlaysCaptionsAndBar(
         customFonts
       );
       const elapsed = globalTimeSec - activeCaption.startSec;
-      const popScale =
-        captionStyle.preset === 'tiktok_pop' && elapsed < 0.22
-          ? 0.78 + (elapsed / 0.22) * 0.28
-          : 1;
+      const segDur = Math.max(0.4, activeCaption.endSec - activeCaption.startSec);
+      const anim = captionStyle.animation || 'pop';
+
+      let displayLine = rawLine;
+      let popScale = 1;
+      let yOffset = 0;
+      let animAlpha = 1;
+
+      if (anim === 'pop' || (captionStyle.preset === 'tiktok_pop' && anim !== 'none')) {
+        popScale = elapsed < 0.22 ? 0.76 + (elapsed / 0.22) * 0.28 : 1;
+      } else if (anim === 'slideUp') {
+        if (elapsed < 0.24) {
+          yOffset = (1 - elapsed / 0.24) * 22 * scaleFactor;
+          animAlpha = elapsed / 0.24;
+        }
+      } else if (anim === 'typewriter') {
+        const charCount = Math.max(1, Math.floor((elapsed / (segDur * 0.75)) * rawLine.length));
+        displayLine = rawLine.slice(0, charCount);
+      }
+
       const fontPx = Math.round(captionStyle.fontSize * scaleFactor * popScale);
 
       ctx.save();
+      ctx.globalAlpha = animAlpha;
       ctx.font = `700 ${fontPx}px ${fontSpec.css}`;
       ctx.direction = isRtl ? 'rtl' : 'ltr';
       ctx.textAlign = 'center';
@@ -887,26 +904,46 @@ export function drawOverlaysCaptionsAndBar(
       const lineHeight = fontPx * (isRtl ? 1.58 : 1.28);
       const totalH = lines.length * lineHeight + 16 * scaleFactor;
       const basePos = bottomBannerEnabled ? Math.min(0.74, captionStyle.positionY) : captionStyle.positionY;
-      const centerY = canvasH * basePos;
+      const centerY = canvasH * basePos + yOffset;
 
       const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
       const boxW = Math.min(canvasW * 0.9, widest + 34 * scaleFactor);
 
-      if (captionStyle.preset === 'capcut_box' || captionStyle.preset === 'urdu_gold') {
-        ctx.fillStyle = captionStyle.preset === 'urdu_gold' ? 'rgba(6, 44, 34, 0.9)' : captionStyle.bgColor;
+      if (captionStyle.preset === 'capcut_box') {
+        ctx.fillStyle = captionStyle.bgColor;
         ctx.beginPath();
         ctx.roundRect(canvasW / 2 - boxW / 2, centerY - totalH / 2, boxW, totalH, 14 * scaleFactor);
         ctx.fill();
-      } else if (captionStyle.preset === 'karaoke_glow') {
-        ctx.fillStyle = 'rgba(255, 94, 58, 0.92)';
+      } else if (captionStyle.preset === 'islamic_gold') {
+        ctx.fillStyle = 'rgba(6, 44, 34, 0.92)';
         ctx.beginPath();
         ctx.roundRect(canvasW / 2 - boxW / 2, centerY - totalH / 2, boxW, totalH, 14 * scaleFactor);
+        ctx.fill();
+        ctx.strokeStyle = '#d4af37';
+        ctx.lineWidth = 2 * scaleFactor;
+        ctx.stroke();
+      } else if (captionStyle.preset === 'news_ticker') {
+        ctx.fillStyle = 'rgba(185, 28, 28, 0.94)';
+        ctx.beginPath();
+        ctx.roundRect(canvasW / 2 - boxW / 2, centerY - totalH / 2, boxW, totalH, 8 * scaleFactor);
+        ctx.fill();
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(canvasW / 2 - boxW / 2, centerY - totalH / 2, 7 * scaleFactor, totalH);
+      } else if (captionStyle.preset === 'podcast_glow') {
+        ctx.fillStyle = 'rgba(30, 27, 75, 0.9)';
+        ctx.beginPath();
+        ctx.roundRect(canvasW / 2 - boxW / 2, centerY - totalH / 2, boxW, totalH, 18 * scaleFactor);
         ctx.fill();
       }
 
-      if (captionStyle.shadowBlur > 0) {
-        ctx.shadowColor = captionStyle.preset === 'karaoke_glow' ? '#ff5e3a' : 'rgba(0,0,0,0.85)';
-        ctx.shadowBlur = captionStyle.shadowBlur * scaleFactor;
+      if (captionStyle.shadowBlur > 0 || captionStyle.preset === 'podcast_glow') {
+        ctx.shadowColor =
+          captionStyle.preset === 'podcast_glow'
+            ? '#7b88ff'
+            : anim === 'karaoke'
+            ? '#ff5e3a'
+            : 'rgba(0,0,0,0.85)';
+        ctx.shadowBlur = Math.max(captionStyle.preset === 'podcast_glow' ? 14 : 0, captionStyle.shadowBlur) * scaleFactor;
       }
 
       lines.forEach((line, idx) => {
@@ -916,7 +953,16 @@ export function drawOverlaysCaptionsAndBar(
           ctx.strokeStyle = captionStyle.strokeColor || '#000000';
           ctx.strokeText(line, canvasW / 2, y);
         }
-        ctx.fillStyle = captionStyle.preset === 'urdu_gold' ? '#fde68a' : captionStyle.color;
+        const karaokeHighlight =
+          anim === 'karaoke' && Math.floor((elapsed / segDur) * 3) % 2 === 1;
+        ctx.fillStyle =
+          captionStyle.preset === 'islamic_gold'
+            ? '#fde68a'
+            : captionStyle.preset === 'news_ticker'
+            ? '#ffffff'
+            : karaokeHighlight
+            ? '#facc15'
+            : captionStyle.color;
         ctx.fillText(line, canvasW / 2, y);
       });
       ctx.restore();
