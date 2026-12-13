@@ -239,8 +239,8 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
           {isAutoEditing
             ? 'AI Editing Reel, Captions & Visuals...'
             : clipCount === 0
-            ? 'Upload Video First to Auto Edit'
-            : `Auto Edit ${activeTemplate.label} Reel`}
+            ? 'Upload Clips to Generate Reel'
+            : `Generate ${activeTemplate.label} Reel`}
         </button>
       </div>
 

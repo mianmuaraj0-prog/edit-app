@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Bot,
   Captions,
   Download,
   Film,
@@ -7,20 +8,27 @@ import {
   KeyRound,
   Layers,
   LayoutTemplate,
+  LogIn,
   Music,
   Palette,
+  Sparkles,
   Type,
   Upload,
+  User,
   Wand2,
   X
 } from 'lucide-react';
+import { AccountModal } from './components/AccountModal';
+import { AiAssistantPanel } from './components/AiAssistantPanel';
 import { AiStudioPanel } from './components/AiStudioPanel';
 import { AudioMusicPanel } from './components/AudioMusicPanel';
+import { AuthModal } from './components/AuthModal';
 import { FrameSystemPanel } from './components/FrameSystemPanel';
 import { MultiTrackTimeline } from './components/MultiTrackTimeline';
 import { TextAndCaptionsPanel } from './components/TextAndCaptionsPanel';
 import { TimelinePanel } from './components/TimelinePanel';
 import { VideoPreviewStage } from './components/VideoPreviewStage';
+import { interpretAssistantCommand } from './engine/aiAssistant';
 import {
   getDefaultEnhancementsForStyle,
   getStoredGeminiKey,
@@ -32,19 +40,40 @@ import {
 } from './engine/aiDirector';
 import {
   deleteCustomTemplate,
+  findTopicSupportingVisuals,
   loadSavedTemplates,
   saveCustomTemplate
 } from './engine/brollEngine';
 import { exportTimelineVideo } from './engine/videoExporter';
 import { inspectUploadedVideo } from './engine/videoInspect';
 import {
+  deleteSavedProject,
+  getActiveUser,
+  loadExportHistory,
+  loadSavedProjects,
+  recordExportHistory,
+  saveProjectSnapshot,
+  signOutUser
+} from './services/authService';
+import { sendExportCompleteEmail } from './services/emailService';
+import {
+  importCustomFontFile,
+  loadCustomFonts,
+  removeCustomFont
+} from './services/fontService';
+import {
   AiAutoEditSummary,
   AiEnhancementSettings,
+  AssistantChatItem,
   BackgroundConfig,
   CaptionSegment,
+  CaptionStyleConfig,
   CopyrightCheckReport,
+  CustomFontAsset,
+  DEFAULT_CAPTION_STYLE,
   EditorStyleMode,
   EnergyPoint,
+  ExportHistoryItem,
   ExportQuality,
   ExportResult,
   FrameSystemConfig,
@@ -57,18 +86,22 @@ import {
   REEL_TEMPLATES,
   ReelTemplateId,
   ReelVersion,
+  SavedProjectSnapshot,
   SavedReelTemplate,
   SfxEvent,
   StickerOverlay,
+  STYLE_MODES,
   TargetPlatform,
   TextOverlay,
   TopicVisualSuggestion,
+  UserProfile,
   VideoClip,
   VideoOverlayClip
 } from './types/editor';
 import { formatBytes, formatTime, getEffectiveClipDuration } from './utils/formatters';
 
 type WorkspaceTab =
+  | 'assistant'
   | 'ai'
   | 'templates'
   | 'frame'
@@ -100,13 +133,26 @@ function cloneFrame(src: FrameSystemConfig): FrameSystemConfig {
 }
 
 export function App() {
+  const [user, setUser] = useState<UserProfile | null>(() => getActiveUser());
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [savedProjects, setSavedProjects] = useState<SavedProjectSnapshot[]>(() =>
+    loadSavedProjects(getActiveUser()?.id)
+  );
+  const [exportsHistory, setExportsHistory] = useState<ExportHistoryItem[]>(() =>
+    loadExportHistory(getActiveUser()?.id)
+  );
+  const [savedTemplates, setSavedTemplates] = useState<SavedReelTemplate[]>(() =>
+    loadSavedTemplates(getActiveUser()?.id)
+  );
+  const [customFonts, setCustomFonts] = useState<CustomFontAsset[]>(() => loadCustomFonts());
+
   const [sourceClips, setSourceClips] = useState<VideoClip[]>([]);
   const [clips, setClips] = useState<VideoClip[]>([]);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('ai');
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<ReelTemplateId>(DEFAULT_TEMPLATE.id);
-  const [savedTemplates, setSavedTemplates] = useState<SavedReelTemplate[]>(() => loadSavedTemplates());
   const [headlineLanguage, setHeadlineLanguage] = useState<HeadlineLanguage>('bilingual');
   const [platform, setPlatform] = useState<TargetPlatform>(DEFAULT_TEMPLATE.recommendedPlatform);
   const [quality, setQuality] = useState<ExportQuality>('fhd');
@@ -120,6 +166,7 @@ export function App() {
 
   const [frame, setFrame] = useState<FrameSystemConfig>(() => cloneFrame(DEFAULT_TEMPLATE.frame));
   const [background, setBackground] = useState<BackgroundConfig>(() => ({ ...DEFAULT_TEMPLATE.background }));
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyleConfig>(() => ({ ...DEFAULT_CAPTION_STYLE }));
 
   const [reelVersions, setReelVersions] = useState<ReelVersion[]>([]);
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null);
@@ -142,6 +189,16 @@ export function App() {
   const [isGeneratingCaptions, setIsGeneratingCaptions] = useState(false);
   const [isScanningHighlights, setIsScanningHighlights] = useState(false);
   const [isCheckingCopyright, setIsCheckingCopyright] = useState(false);
+
+  const [assistantBusy, setAssistantBusy] = useState(false);
+  const [assistantMessages, setAssistantMessages] = useState<AssistantChatItem[]>([
+    {
+      id: 'welcome-msg',
+      role: 'assistant',
+      text: 'Assalam-o-Alaikum! Upload clips and tell me what to create — e.g. "Islamic reel banao", "Red frame lagao", "Bottom banner bara karo", or "Auto captions Urdu mein banao".',
+      timestamp: Date.now()
+    }
+  ]);
 
   const [aiSummary, setAiSummary] = useState<AiAutoEditSummary | null>(null);
   const [highlights, setHighlights] = useState<HighlightSegment[]>([]);
@@ -170,6 +227,12 @@ export function App() {
     window.addEventListener('beforeinstallprompt', handler);
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
+
+  const syncUserCollections = (nextUser: UserProfile | null) => {
+    setSavedProjects(loadSavedProjects(nextUser?.id));
+    setExportsHistory(loadExportHistory(nextUser?.id));
+    setSavedTemplates(loadSavedTemplates(nextUser?.id));
+  };
 
   const totalDurationSec = useMemo(
     () => clips.reduce((sum, c) => sum + getEffectiveClipDuration(c.trimStart, c.trimEnd, c.speed), 0),
@@ -219,12 +282,12 @@ export function App() {
       frame: cloneFrame(frame),
       background: { ...background }
     };
-    setSavedTemplates(saveCustomTemplate(item));
+    setSavedTemplates(saveCustomTemplate(item, user?.id));
     setStatusMessage(`Saved template "${name}".`);
   };
 
   const handleDeleteCustomTemplate = (id: string) => {
-    setSavedTemplates(deleteCustomTemplate(id));
+    setSavedTemplates(deleteCustomTemplate(id, user?.id));
   };
 
   const handleSelectStyleMode = (nextStyle: EditorStyleMode) => {
@@ -250,7 +313,7 @@ export function App() {
         return next;
       });
       setActiveTab('ai');
-      setStatusMessage(`Uploaded ${inspected.length} clip(s). Pick any tool from the bottom bar!`);
+      setStatusMessage(`Uploaded ${inspected.length} clip(s). Tap "Generate Reel" or ask AI Assistant!`);
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Failed to import video.');
     } finally {
@@ -349,20 +412,31 @@ export function App() {
     setPlayheadSec(0);
   };
 
-  const handleRunMasterAutoEdit = async () => {
+  const handleRunMasterAutoEdit = async (override?: {
+    template?: ReelTemplateId;
+    style?: EditorStyleMode;
+    language?: HeadlineLanguage;
+    platform?: TargetPlatform;
+  }) => {
     const baseInput = sourceClips.length > 0 ? sourceClips : clips;
     if (baseInput.length === 0) return;
+
+    const targetTplId = override?.template || selectedTemplateId;
+    const targetTpl = REEL_TEMPLATES.find((t) => t.id === targetTplId) || activeTemplateSpec;
+    const targetStyle = override?.style || styleMode;
+    const targetLang = override?.language || headlineLanguage;
+    const targetPlatform = override?.platform || platform;
 
     setIsAutoEditing(true);
     setStatusMessage(null);
     try {
       const res = await runMasterAutoEdit(
         baseInput,
-        platform,
-        styleMode,
+        targetPlatform,
+        targetStyle,
         enhancements,
-        activeTemplateSpec,
-        headlineLanguage,
+        targetTpl,
+        targetLang,
         frame,
         topicHint,
         autoPlaceVisuals
@@ -376,7 +450,7 @@ export function App() {
       setEnergyCurve(res.energyCurve);
       setHighlights(res.highlights);
       setStatusMessage(
-        `AI edited "${res.summary.detectedTopic}" with banners, Urdu/English captions & ${res.versions[0]?.imageOverlays.length || 0} supporting visual(s)!`
+        `Generated "${res.summary.detectedTopic}" reel with banners, captions & ${res.versions[0]?.imageOverlays.length || 0} B-roll visual(s)!`
       );
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'AI Auto-Edit failed.');
@@ -438,7 +512,7 @@ export function App() {
     setStatusMessage(`Applied highlight cut to ${h.clipName}.`);
   };
 
-  const handleGenerateCaptions = async () => {
+  const handleGenerateCaptions = async (langOverride?: HeadlineLanguage) => {
     if (clips.length === 0) return;
     setIsGeneratingCaptions(true);
     try {
@@ -446,15 +520,126 @@ export function App() {
         clips,
         totalDurationSec,
         styleMode,
-        headlineLanguage,
+        langOverride || headlineLanguage,
         topicHint || aiSummary?.detectedTopic
       );
       setCaptions(res.captions);
-      setStatusMessage(`Synced ${res.captions.length} Urdu & English captions.`);
+      setBurnCaptions(true);
+      setStatusMessage(`Synced ${res.captions.length} Urdu/English/Arabic captions.`);
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Caption generation failed.');
     } finally {
       setIsGeneratingCaptions(false);
+    }
+  };
+
+  const handleAssistantCommand = async (command: string) => {
+    const userMsg: AssistantChatItem = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      text: command,
+      timestamp: Date.now()
+    };
+    setAssistantMessages((prev) => [...prev, userMsg]);
+    setAssistantBusy(true);
+
+    try {
+      const plan = await interpretAssistantCommand(command, {
+        hasClips: clips.length > 0,
+        platform,
+        styleMode
+      });
+
+      let nextTemplate = selectedTemplateId;
+      let nextStyle = styleMode;
+      let nextPlatform = platform;
+      let nextLang = headlineLanguage;
+
+      if (plan.setTemplate) {
+        nextTemplate = plan.setTemplate;
+        handleSelectTemplate(plan.setTemplate);
+      }
+      if (plan.setStyle) {
+        nextStyle = plan.setStyle;
+        handleSelectStyleMode(plan.setStyle);
+      }
+      if (plan.setPlatform) {
+        nextPlatform = plan.setPlatform;
+        setPlatform(plan.setPlatform);
+      }
+      if (plan.setLanguage) {
+        nextLang = plan.setLanguage;
+        setHeadlineLanguage(plan.setLanguage);
+      }
+      if (plan.framePatch) {
+        const fp = plan.framePatch;
+        setFrame((prev) => ({
+          ...prev,
+          topBanner: {
+            ...prev.topBanner,
+            enabled: true,
+            bgColor: fp.bannerBgColor || prev.topBanner.bgColor,
+            fontSize: Math.max(18, Math.min(52, prev.topBanner.fontSize + (fp.topFontDelta || 0))),
+            heightScale: Math.max(0.7, Math.min(1.8, (prev.topBanner.heightScale ?? 1) + (fp.topHeightDelta || 0))),
+            fullWidthStretch: fp.stretchBanners ?? prev.topBanner.fullWidthStretch,
+            text: fp.topText || prev.topBanner.text
+          },
+          bottomBanner: {
+            ...prev.bottomBanner,
+            enabled: true,
+            bgColor: fp.bannerBgColor || prev.bottomBanner.bgColor,
+            fontSize: Math.max(18, Math.min(52, prev.bottomBanner.fontSize + (fp.bottomFontDelta || 0))),
+            heightScale: Math.max(0.7, Math.min(1.8, (prev.bottomBanner.heightScale ?? 1) + (fp.bottomHeightDelta || 0))),
+            fullWidthStretch: fp.stretchBanners ?? prev.bottomBanner.fullWidthStretch,
+            text: fp.bottomText || prev.bottomBanner.text
+          }
+        }));
+      }
+      if (plan.backgroundPatch) {
+        setBackground((prev) => ({ ...prev, ...plan.backgroundPatch }));
+      }
+      if (plan.captionStylePatch) {
+        setCaptionStyle((prev) => ({ ...prev, ...plan.captionStylePatch }));
+      }
+      if (plan.topicToPlace) {
+        setTopicHint(plan.topicToPlace);
+        const visuals = await findTopicSupportingVisuals(
+          plan.topicToPlace,
+          nextTemplate,
+          Math.max(5, totalDurationSec || 10)
+        );
+        visuals.slice(0, 2).forEach(handlePlaceSuggestedVisual);
+      }
+
+      if (plan.triggerAutoEdit && clips.length > 0) {
+        await handleRunMasterAutoEdit({
+          template: nextTemplate,
+          style: nextStyle,
+          language: nextLang,
+          platform: nextPlatform
+        });
+      } else if (plan.triggerCaptions && clips.length > 0) {
+        await handleGenerateCaptions(nextLang);
+      }
+
+      const replyNote =
+        plan.triggerAutoEdit && clips.length === 0
+          ? `${plan.reply} (Upload your video clip anytime and tap Generate Reel!)`
+          : plan.reply;
+
+      setAssistantMessages((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text: replyNote,
+          actionsTaken: plan.actionsTaken,
+          timestamp: Date.now()
+        }
+      ]);
+      setStatusMessage(replyNote);
+    } finally {
+      setAssistantBusy(false);
     }
   };
 
@@ -498,6 +683,56 @@ export function App() {
     setStatusMessage('Muted flagged clip audio.');
   };
 
+  const handleImportFont = async (file: File) => {
+    try {
+      const { asset, allFonts } = await importCustomFontFile(file);
+      setCustomFonts(allFonts);
+      setStatusMessage(`Imported font "${asset.name}" for banners, text & captions!`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : 'Font import failed.');
+    }
+  };
+
+  const handleSaveProject = (name: string) => {
+    const snap: SavedProjectSnapshot = {
+      id: crypto.randomUUID(),
+      name,
+      savedAt: Date.now(),
+      platform,
+      quality,
+      styleMode,
+      selectedTemplateId,
+      headlineLanguage,
+      topicHint,
+      frame: cloneFrame(frame),
+      background: { ...background },
+      captionStyle: { ...captionStyle },
+      overlays,
+      captions,
+      stickers,
+      motionGraphics
+    };
+    setSavedProjects(saveProjectSnapshot(snap, user?.id));
+    setStatusMessage(`Saved project "${name}" to your account.`);
+  };
+
+  const handleLoadProject = (p: SavedProjectSnapshot) => {
+    setPlatform(p.platform);
+    setQuality(p.quality);
+    setStyleMode(p.styleMode);
+    setSelectedTemplateId(p.selectedTemplateId);
+    setHeadlineLanguage(p.headlineLanguage);
+    setTopicHint(p.topicHint);
+    setFrame(cloneFrame(p.frame));
+    setBackground({ ...p.background });
+    setCaptionStyle({ ...p.captionStyle });
+    setOverlays(p.overlays);
+    setCaptions(p.captions);
+    setStickers(p.stickers);
+    setMotionGraphics(p.motionGraphics);
+    setStatusMessage(`Loaded project "${p.name}".`);
+  };
+
   const handleExport = async () => {
     if (clips.length === 0) {
       setStatusMessage('Please upload at least one video clip first.');
@@ -527,6 +762,8 @@ export function App() {
         motionGraphics,
         stickers,
         captions,
+        captionStyle,
+        customFonts,
         burnCaptions,
         sfxEvents,
         music,
@@ -535,6 +772,37 @@ export function App() {
       });
       setExportProgress({ active: false, percent: 100, stage: '' });
       setExportResult(result);
+
+      let emailNotified = false;
+      if (user) {
+        await sendExportCompleteEmail({
+          email: user.email,
+          name: user.name,
+          fileName: result.fileName,
+          platform,
+          quality,
+          durationSec: result.durationSec
+        }).catch(() => undefined);
+        emailNotified = true;
+      }
+
+      const nextHistory = recordExportHistory(
+        {
+          id: crypto.randomUUID(),
+          fileName: result.fileName,
+          platform,
+          quality,
+          durationSec: result.durationSec,
+          sizeBytes: result.sizeBytes,
+          exportedAt: Date.now(),
+          emailNotified
+        },
+        user?.id
+      );
+      setExportsHistory(nextHistory);
+      if (emailNotified && user) {
+        setStatusMessage(`Export complete! Completion notice sent to ${user.email}.`);
+      }
     } catch (err) {
       setExportProgress({ active: false, percent: 0, stage: '' });
       setStatusMessage(err instanceof Error ? err.message : 'Export failed.');
@@ -542,7 +810,8 @@ export function App() {
   };
 
   const dockTools: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
-    { id: 'ai', label: 'AI Auto', icon: <Wand2 size={16} /> },
+    { id: 'assistant', label: 'AI Chat', icon: <Bot size={16} /> },
+    { id: 'ai', label: 'Auto Reel', icon: <Wand2 size={16} /> },
     { id: 'templates', label: 'Templates', icon: <LayoutTemplate size={16} /> },
     { id: 'frame', label: 'Frame', icon: <Frame size={16} /> },
     { id: 'background', label: 'BG & Crop', icon: <Palette size={16} /> },
@@ -574,7 +843,7 @@ export function App() {
           <div>
             <h1 style={{ fontSize: 17, lineHeight: 1.1 }}>ClipCraft AI</h1>
             <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-              CapCut-Style Reel Studio · No Sliders · 4K Export
+              Simple Reel Studio · Voice AI · 4K Export
             </div>
           </div>
         </div>
@@ -584,7 +853,7 @@ export function App() {
             <span
               className="badge"
               style={{
-                maxWidth: 340,
+                maxWidth: 310,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -619,11 +888,41 @@ export function App() {
           >
             <Upload size={14} /> Upload
           </button>
+          {clips.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={isAutoEditing}
+              onClick={() => handleRunMasterAutoEdit()}
+              style={{ minHeight: 36, padding: '5px 11px' }}
+            >
+              <Sparkles size={14} /> {isAutoEditing ? 'Creating...' : 'Generate Reel'}
+            </button>
+          )}
+          {user ? (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setShowAccountModal(true)}
+              style={{ minHeight: 36, padding: '5px 10px' }}
+            >
+              <User size={14} style={{ color: 'var(--safe)' }} /> {user.name.split(' ')[0]}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setShowAuthModal(true)}
+              style={{ minHeight: 36, padding: '5px 10px' }}
+            >
+              <LogIn size={14} /> Sign In
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-ghost"
             onClick={() => setShowKeyModal(true)}
-            title="Optional Gemini API Key Settings"
+            title="Gemini API Key Settings"
             style={{ minHeight: 36, padding: '5px 9px' }}
           >
             <KeyRound size={14} />
@@ -640,12 +939,12 @@ export function App() {
         </div>
       </header>
 
-      {/* Upper Stage: Left Preview Canvas + Right Multi-Track Timeline */}
+      {/* Upper Stage: Left Preview Canvas (or 3-Step Beginner Start Card) + Right Multi-Track Timeline */}
       <div className="studio-upper">
         {clips.length === 0 ? (
           <>
             <div className="panel-card" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-              <div style={{ position: 'relative', flex: 1, minHeight: 190 }}>
+              <div style={{ position: 'relative', flex: 1, minHeight: 165 }}>
                 <img
                   src="/hero-studio.jpg"
                   alt="ClipCraft studio workspace"
@@ -655,29 +954,50 @@ export function App() {
                   style={{
                     position: 'absolute',
                     inset: 0,
-                    background: 'linear-gradient(180deg, rgba(11,13,18,0.18) 0%, rgba(11,13,18,0.96) 100%)',
+                    background: 'linear-gradient(180deg, rgba(11,13,18,0.22) 0%, rgba(11,13,18,0.97) 100%)',
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'flex-end',
-                    padding: 16
+                    padding: 14,
+                    gap: 6
                   }}
                 >
-                  <h2 style={{ fontSize: 20 }}>AI Social Media Reel Studio</h2>
-                  <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
-                    CapCut-style bottom options dock — zero sliders, zero horizontal swipe.
-                  </p>
+                  <span className="badge" style={{ alignSelf: 'flex-start', color: 'var(--safe)', background: 'var(--safe-soft)' }}>
+                    3 Easy Steps · No Experience Needed
+                  </span>
+                  <h2 style={{ fontSize: 19 }}>1. Upload Clip → 2. Pick Style → 3. Generate Reel</h2>
+                  <div className="wrap-row">
+                    {STYLE_MODES.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`chip indigo ${styleMode === m.id ? 'active' : ''}`}
+                        onClick={() => handleSelectStyleMode(m.id)}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-              <div style={{ padding: 12 }}>
+              <div style={{ padding: 12, display: 'flex', gap: 8 }}>
                 <button
                   type="button"
                   className="btn btn-primary"
-                  style={{ width: '100%', minHeight: 44 }}
+                  style={{ flex: 2, minHeight: 44 }}
                   disabled={isImporting}
                   onClick={() => quickUploadInputRef.current?.click()}
                 >
                   <Upload size={16} />
-                  {isImporting ? 'Importing...' : 'Upload Video Clips'}
+                  {isImporting ? 'Importing...' : '1. Upload Video Clips'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ flex: 1, minHeight: 44 }}
+                  onClick={() => setActiveTab('assistant')}
+                >
+                  <Bot size={16} /> AI Chat
                 </button>
               </div>
             </div>
@@ -717,6 +1037,8 @@ export function App() {
               motionGraphics={motionGraphics}
               stickers={stickers}
               captions={captions}
+              captionStyle={captionStyle}
+              customFonts={customFonts}
               burnCaptions={burnCaptions}
               sfxEvents={sfxEvents}
               music={music}
@@ -727,20 +1049,132 @@ export function App() {
               onMoveTextOverlay={(id, x, y) =>
                 setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, x, y } : o)))
               }
+              onResizeTextOverlay={(id, delta) =>
+                setOverlays((prev) =>
+                  prev.map((o) =>
+                    o.id === id ? { ...o, fontSize: Math.max(18, Math.min(64, o.fontSize + delta)) } : o
+                  )
+                )
+              }
               onMoveVideoOverlay={(id, x, y) =>
                 setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, x, y } : v)))
+              }
+              onResizeVideoOverlay={(id, delta) =>
+                setVideoOverlays((prev) =>
+                  prev.map((v) =>
+                    v.id === id ? { ...v, scale: Math.max(0.15, Math.min(0.95, v.scale + delta)) } : v
+                  )
+                )
               }
               onMoveImageOverlay={(id, x, y) =>
                 setImageOverlays((prev) => prev.map((img) => (img.id === id ? { ...img, x, y } : img)))
               }
+              onResizeImageOverlay={(id, delta) =>
+                setImageOverlays((prev) =>
+                  prev.map((img) =>
+                    img.id === id ? { ...img, scale: Math.max(0.12, Math.min(0.9, img.scale + delta)) } : img
+                  )
+                )
+              }
               onMoveSticker={(id, x, y) =>
                 setStickers((prev) => prev.map((st) => (st.id === id ? { ...st, x, y } : st)))
+              }
+              onResizeSticker={(id, delta) =>
+                setStickers((prev) =>
+                  prev.map((st) =>
+                    st.id === id ? { ...st, size: Math.max(24, Math.min(110, st.size + delta)) } : st
+                  )
+                )
               }
               onMoveLogo={(x, y) =>
                 setFrame((prev) => ({ ...prev, logoArea: { ...prev.logoArea, x, y } }))
               }
+              onResizeLogo={(delta) =>
+                setFrame((prev) => ({
+                  ...prev,
+                  logoArea: { ...prev.logoArea, size: Math.max(28, Math.min(130, prev.logoArea.size + delta)) }
+                }))
+              }
               onMoveWatermark={(x, y) =>
                 setFrame((prev) => ({ ...prev, watermark: { ...prev.watermark, x, y } }))
+              }
+              onResizeWatermark={(delta) =>
+                setFrame((prev) => ({
+                  ...prev,
+                  watermark: {
+                    ...prev.watermark,
+                    fontSize: Math.max(12, Math.min(44, prev.watermark.fontSize + delta))
+                  }
+                }))
+              }
+              onMoveSideOverlay={(side, x, y) =>
+                setFrame((prev) =>
+                  side === 'left'
+                    ? { ...prev, leftOverlay: { ...prev.leftOverlay, x, y } }
+                    : { ...prev, rightOverlay: { ...prev.rightOverlay, x, y } }
+                )
+              }
+              onResizeSideOverlay={(side, delta) =>
+                setFrame((prev) =>
+                  side === 'left'
+                    ? {
+                        ...prev,
+                        leftOverlay: {
+                          ...prev.leftOverlay,
+                          scale: Math.max(0.6, Math.min(2, (prev.leftOverlay.scale ?? 1) + delta))
+                        }
+                      }
+                    : {
+                        ...prev,
+                        rightOverlay: {
+                          ...prev.rightOverlay,
+                          scale: Math.max(0.6, Math.min(2, (prev.rightOverlay.scale ?? 1) + delta))
+                        }
+                      }
+                )
+              }
+              onMoveBanner={(pos, offsetY) =>
+                setFrame((prev) =>
+                  pos === 'top'
+                    ? { ...prev, topBanner: { ...prev.topBanner, offsetY } }
+                    : { ...prev, bottomBanner: { ...prev.bottomBanner, offsetY } }
+                )
+              }
+              onResizeBanner={(pos, dir) =>
+                setFrame((prev) =>
+                  pos === 'top'
+                    ? {
+                        ...prev,
+                        topBanner: {
+                          ...prev.topBanner,
+                          fontSize: Math.max(18, Math.min(52, prev.topBanner.fontSize + dir * 2)),
+                          heightScale: Math.max(
+                            0.7,
+                            Math.min(1.8, (prev.topBanner.heightScale ?? 1) + dir * 0.1)
+                          )
+                        }
+                      }
+                    : {
+                        ...prev,
+                        bottomBanner: {
+                          ...prev.bottomBanner,
+                          fontSize: Math.max(18, Math.min(52, prev.bottomBanner.fontSize + dir * 2)),
+                          heightScale: Math.max(
+                            0.7,
+                            Math.min(1.8, (prev.bottomBanner.heightScale ?? 1) + dir * 0.1)
+                          )
+                        }
+                      }
+                )
+              }
+              onMoveVideoArea={(videoOffsetX, videoOffsetY) =>
+                setBackground((prev) => ({ ...prev, videoOffsetX, videoOffsetY }))
+              }
+              onResizeVideoArea={(delta) =>
+                setBackground((prev) => ({
+                  ...prev,
+                  videoScale: Math.max(0.4, Math.min(1, Number((prev.videoScale + delta).toFixed(2))))
+                }))
               }
               onPlayheadChange={setPlayheadSec}
               onSplitAtPlayhead={() => handleSplitClip()}
@@ -766,9 +1200,17 @@ export function App() {
         )}
       </div>
 
-      {/* CapCut-Style Bottom Options Tray (Separate Clean Panel Below for Active Tool) */}
+      {/* CapCut-Style Bottom Options Tray */}
       <section className="capcut-tray" aria-label="Active tool options">
         <div className="capcut-tray-inner">
+          {activeTab === 'assistant' && (
+            <AiAssistantPanel
+              messages={assistantMessages}
+              isProcessing={assistantBusy || isAutoEditing}
+              onSendCommand={handleAssistantCommand}
+            />
+          )}
+
           {activeTab === 'ai' && (
             <AiStudioPanel
               clipCount={clips.length}
@@ -798,7 +1240,7 @@ export function App() {
               onChangeTopicHint={setTopicHint}
               onToggleAutoPlaceVisuals={() => setAutoPlaceVisuals((v) => !v)}
               onUpdateEnhancements={(patch) => setEnhancements((prev) => ({ ...prev, ...patch }))}
-              onRunMasterAutoEdit={handleRunMasterAutoEdit}
+              onRunMasterAutoEdit={() => handleRunMasterAutoEdit()}
               onSelectReelVersion={handleSelectReelVersion}
               onPlaceSuggestedVisual={handlePlaceSuggestedVisual}
               onRunHighlightDetection={handleRunHighlights}
@@ -813,6 +1255,7 @@ export function App() {
               section={activeTab}
               selectedTemplateId={selectedTemplateId}
               savedTemplates={savedTemplates}
+              customFonts={customFonts}
               frame={frame}
               background={background}
               onSelectTemplate={handleSelectTemplate}
@@ -861,6 +1304,8 @@ export function App() {
               motionGraphics={motionGraphics}
               stickers={stickers}
               captions={captions}
+              captionStyle={captionStyle}
+              customFonts={customFonts}
               burnCaptions={burnCaptions}
               isGeneratingCaptions={isGeneratingCaptions}
               onAddOverlay={(ov) => {
@@ -891,10 +1336,13 @@ export function App() {
               }
               onAddSticker={(st) => setStickers((prev) => [...prev, st])}
               onRemoveSticker={(id) => setStickers((prev) => prev.filter((s) => s.id !== id))}
-              onGenerateAiCaptions={handleGenerateCaptions}
+              onGenerateAiCaptions={() => handleGenerateCaptions()}
               onUpdateCaption={(id, patch) =>
                 setCaptions((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
               }
+              onUpdateCaptionStyle={(patch) => setCaptionStyle((prev) => ({ ...prev, ...patch }))}
+              onImportCustomFont={handleImportFont}
+              onRemoveCustomFont={(id) => setCustomFonts(removeCustomFont(id))}
               onAddCaption={(cap) => setCaptions((prev) => [...prev, cap])}
               onRemoveCaption={(id) => setCaptions((prev) => prev.filter((c) => c.id !== id))}
               onToggleBurnCaptions={() => setBurnCaptions((b) => !b)}
@@ -919,7 +1367,7 @@ export function App() {
         </div>
       </section>
 
-      {/* CapCut-Style Bottom Tool Dock (PC & Mobile — Separate Button Per Tool, No Horizontal Scroll) */}
+      {/* CapCut-Style Bottom Tool Dock */}
       <nav className="capcut-dock-bar" aria-label="Editor tools">
         {dockTools.map((tool) => (
           <button
@@ -933,6 +1381,42 @@ export function App() {
           </button>
         ))}
       </nav>
+
+      {/* Auth Modal */}
+      {showAuthModal && (
+        <AuthModal
+          onClose={() => setShowAuthModal(false)}
+          onAuthenticated={(nextUser, msg) => {
+            setUser(nextUser);
+            syncUserCollections(nextUser);
+            setShowAuthModal(false);
+            setStatusMessage(msg);
+          }}
+        />
+      )}
+
+      {/* Account Profile / Saved Projects / Emails Modal */}
+      {showAccountModal && user && (
+        <AccountModal
+          user={user}
+          projects={savedProjects}
+          templates={savedTemplates}
+          exportsHistory={exportsHistory}
+          onClose={() => setShowAccountModal(false)}
+          onUserUpdated={(updated) => setUser(updated)}
+          onSignOut={() => {
+            signOutUser();
+            setUser(null);
+            syncUserCollections(null);
+            setShowAccountModal(false);
+            setStatusMessage('Signed out.');
+          }}
+          onSaveCurrentProject={handleSaveProject}
+          onLoadProject={handleLoadProject}
+          onDeleteProject={(id) => setSavedProjects(deleteSavedProject(id, user.id))}
+          onApplyTemplate={handleApplySavedTemplate}
+        />
+      )}
 
       {/* Export Progress Modal */}
       {exportProgress.active && (
@@ -997,6 +1481,11 @@ export function App() {
               </span>
               <span className="badge">{formatTime(exportResult.durationSec, true)}</span>
               <span className="badge">{formatBytes(exportResult.sizeBytes)}</span>
+              {user && (
+                <span className="badge" style={{ color: 'var(--safe)', background: 'var(--safe-soft)' }}>
+                  Notice queued for {user.email}
+                </span>
+              )}
             </div>
 
             <a
@@ -1012,12 +1501,12 @@ export function App() {
         </div>
       )}
 
-      {/* Optional Gemini API Key Modal */}
+      {/* Gemini API Key Modal */}
       {showKeyModal && (
         <div className="modal-backdrop">
           <div className="modal-box" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ fontSize: 17 }}>AI Engine Settings</h3>
+              <h3 style={{ fontSize: 17 }}>Online AI (Gemini) Settings</h3>
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -1028,7 +1517,7 @@ export function App() {
               </button>
             </div>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-              On-device topic detection, 6-zone frame design, Urdu/Arabic/English banners &amp; captions, Chroma Key, and 4K export work offline. Optionally add a Gemini API key for cloud multimodal video &amp; speech headline analysis.
+              When deployed to Vercel with <code>GEMINI_API_KEY</code>, ClipCraft uses the server proxy automatically. You can also paste an optional personal Gemini API key for this browser session:
             </p>
             <input
               type="password"
@@ -1056,7 +1545,7 @@ export function App() {
                   setSessionGeminiKey(keyDraft);
                   setShowKeyModal(false);
                   setStatusMessage(
-                    keyDraft.trim() ? 'Gemini multimodal AI key saved for session.' : 'Using on-device AI analyzer.'
+                    keyDraft.trim() ? 'Gemini multimodal AI key saved for session.' : 'Using server proxy / on-device AI.'
                   );
                 }}
               >

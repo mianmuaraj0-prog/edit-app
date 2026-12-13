@@ -12,6 +12,7 @@ import {
 import {
   BackgroundConfig,
   BackgroundMode,
+  CustomFontAsset,
   FONT_FAMILIES,
   FontFamilyKey,
   FrameSystemConfig,
@@ -27,6 +28,7 @@ interface FrameSystemPanelProps {
   section?: 'templates' | 'frame' | 'background' | 'all';
   selectedTemplateId: ReelTemplateId;
   savedTemplates: SavedReelTemplate[];
+  customFonts: CustomFontAsset[];
   frame: FrameSystemConfig;
   background: BackgroundConfig;
   onSelectTemplate: (id: ReelTemplateId) => void;
@@ -86,6 +88,7 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
   section = 'all',
   selectedTemplateId,
   savedTemplates,
+  customFonts,
   frame,
   background,
   onSelectTemplate,
@@ -105,6 +108,7 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
   const bgImageInputRef = useRef<HTMLInputElement | null>(null);
   const customFrameInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const watermarkImgInputRef = useRef<HTMLInputElement | null>(null);
   const leftPngInputRef = useRef<HTMLInputElement | null>(null);
   const rightPngInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -118,6 +122,31 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const renderFontChips = (selected: FontFamilyKey, onPick: (fk: FontFamilyKey) => void) => (
+    <div className="wrap-row">
+      {(Object.keys(FONT_FAMILIES) as FontFamilyKey[]).map((fk) => (
+        <button
+          key={fk}
+          type="button"
+          className={`chip indigo ${selected === fk ? 'active' : ''}`}
+          onClick={() => onPick(fk)}
+        >
+          {FONT_FAMILIES[fk].label}
+        </button>
+      ))}
+      {customFonts.map((cf) => (
+        <button
+          key={cf.id}
+          type="button"
+          className={`chip ${selected === cf.id ? 'active' : ''}`}
+          onClick={() => onPick(cf.id)}
+        >
+          {cf.name}
+        </button>
+      ))}
+    </div>
+  );
+
   const renderBannerEditor = (
     title: string,
     banner: HeadlineBannerConfig,
@@ -126,7 +155,14 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontWeight: 700, fontSize: 14 }}>{title}</span>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div className="wrap-row">
+          <button
+            type="button"
+            className={`chip ${banner.fullWidthStretch ? 'active' : ''}`}
+            onClick={() => onChange({ fullWidthStretch: !banner.fullWidthStretch })}
+          >
+            {banner.fullWidthStretch ? 'Stretched Full Width' : 'Stretch Banner'}
+          </button>
           <button
             type="button"
             className={`chip indigo ${banner.tickerScroll ? 'active' : ''}`}
@@ -165,28 +201,31 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
             />
           </div>
 
-          <div className="wrap-row">
-            {(Object.keys(FONT_FAMILIES) as FontFamilyKey[]).map((fk) => (
-              <button
-                key={fk}
-                type="button"
-                className={`chip indigo ${banner.fontFamily === fk ? 'active' : ''}`}
-                onClick={() => onChange({ fontFamily: fk })}
-              >
-                {FONT_FAMILIES[fk].label}
-              </button>
-            ))}
-          </div>
+          {renderFontChips(banner.fontFamily, (fk) => onChange({ fontFamily: fk }))}
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 8 }}>
             <StepperControl
               label="Font Size"
               value={banner.fontSize}
               min={18}
-              max={46}
+              max={52}
               step={2}
               formatValue={(v) => `${v}px`}
               onChange={(v) => onChange({ fontSize: v })}
+            />
+            <StepperControl
+              label="Banner Height"
+              value={banner.heightScale ?? 1}
+              min={0.7}
+              max={1.8}
+              step={0.1}
+              formatValue={(v) => `${Math.round(v * 100)}%`}
+              presets={[
+                { label: 'Compact', value: 0.85 },
+                { label: 'Normal', value: 1 },
+                { label: 'Tall', value: 1.4 }
+              ]}
+              onChange={(v) => onChange({ heightScale: v })}
             />
             <StepperControl
               label="Stroke"
@@ -291,46 +330,35 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
             )}
           </div>
 
-          <div className="wrap-row">
-            {(Object.keys(FONT_FAMILIES) as FontFamilyKey[]).map((fk) => (
-              <button
-                key={fk}
-                type="button"
-                className={`chip indigo ${slot.fontFamily === fk ? 'active' : ''}`}
-                onClick={() => onChange({ fontFamily: fk })}
-              >
-                {FONT_FAMILIES[fk].label}
-              </button>
-            ))}
-          </div>
+          {renderFontChips(slot.fontFamily, (fk) => onChange({ fontFamily: fk }))}
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
             <StepperControl
               label="Vertical Pos"
               value={slot.y}
-              min={0.2}
-              max={0.78}
+              min={0.15}
+              max={0.85}
               step={0.04}
               formatValue={(v) => `${Math.round(v * 100)}%`}
               onChange={(v) => onChange({ y: v })}
             />
             <StepperControl
-              label="Size"
+              label="Scale"
+              value={slot.scale ?? 1}
+              min={0.6}
+              max={2}
+              step={0.15}
+              formatValue={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => onChange({ scale: v })}
+            />
+            <StepperControl
+              label="Font Size"
               value={slot.fontSize}
               min={12}
-              max={32}
+              max={34}
               step={2}
               formatValue={(v) => `${v}px`}
               onChange={(v) => onChange({ fontSize: v })}
-            />
-            <StepperControl
-              label="Stroke"
-              value={slot.strokeWidth}
-              min={0}
-              max={6}
-              step={1}
-              formatValue={(v) => `${v}px`}
-              onChange={(v) => onChange({ strokeWidth: v })}
             />
           </div>
 
@@ -393,6 +421,18 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
         onChange={(e) => {
           readFileAsUrl(e.target.files, (url) =>
             onUpdateFrame({ logoArea: { ...frame.logoArea, enabled: true, imageUrl: url } })
+          );
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={watermarkImgInputRef}
+        type="file"
+        accept="image/png,image/webp,image/*"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          readFileAsUrl(e.target.files, (url) =>
+            onUpdateFrame({ watermark: { ...frame.watermark, enabled: true, imageUrl: url } })
           );
           e.target.value = '';
         }}
@@ -554,7 +594,7 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Frame size={16} style={{ color: 'var(--indigo)' }} />
-              <h3 style={{ fontSize: 15 }}>6-Zone Frame System (Top · Bottom · Left · Right · Logo · Watermark · PNG)</h3>
+              <h3 style={{ fontSize: 15 }}>Advanced Frame / Jacket System</h3>
             </div>
             <div className="wrap-row">
               {ZONE_TABS.map((z) => (
@@ -579,7 +619,7 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
 
             {zone === 'left' &&
               renderSideOverlayEditor(
-                'Left Overlay Area (Text or PNG)',
+                'Left Overlay Area (Drag on Preview or Edit)',
                 frame.leftOverlay,
                 onUpdateLeftOverlay,
                 leftPngInputRef
@@ -587,7 +627,7 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
 
             {zone === 'right' &&
               renderSideOverlayEditor(
-                'Right Overlay Area (Text or PNG)',
+                'Right Overlay Area (Drag on Preview or Edit)',
                 frame.rightOverlay,
                 onUpdateRightOverlay,
                 rightPngInputRef
@@ -677,7 +717,7 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Stamp size={15} style={{ color: 'var(--safe)' }} />
-                    <span style={{ fontWeight: 700, fontSize: 14 }}>Watermark Area (Drag on Preview)</span>
+                    <span style={{ fontWeight: 700, fontSize: 14 }}>Watermark (Text or Image PNG)</span>
                   </div>
                   <button
                     type="button"
@@ -693,24 +733,46 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
                 </div>
                 {frame.watermark.enabled && (
                   <>
-                    <input
-                      type="text"
-                      className="input-field"
-                      placeholder="@YourChannelHandle"
-                      value={frame.watermark.text}
-                      dir="auto"
-                      onChange={(e) =>
-                        onUpdateFrame({
-                          watermark: { ...frame.watermark, text: e.target.value }
-                        })
-                      }
-                    />
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        type="text"
+                        className="input-field"
+                        placeholder="@YourChannelHandle"
+                        value={frame.watermark.text}
+                        dir="auto"
+                        onChange={(e) =>
+                          onUpdateFrame({
+                            watermark: { ...frame.watermark, text: e.target.value }
+                          })
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => watermarkImgInputRef.current?.click()}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        <ImagePlus size={14} /> Watermark PNG
+                      </button>
+                      {frame.watermark.imageUrl && (
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          onClick={() =>
+                            onUpdateFrame({ watermark: { ...frame.watermark, imageUrl: null } })
+                          }
+                          style={{ padding: '6px 10px' }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                       <StepperControl
-                        label="Font Size"
+                        label="Size"
                         value={frame.watermark.fontSize}
                         min={12}
-                        max={36}
+                        max={40}
                         step={2}
                         formatValue={(v) => `${v}px`}
                         onChange={(v) =>
@@ -770,7 +832,7 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
                   </div>
                 ) : (
                   <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-                    Upload any transparent PNG border/frame design created in Canva or Photoshop.
+                    Upload any transparent PNG jacket/frame design created in Canva or Photoshop.
                   </p>
                 )}
               </div>
@@ -779,7 +841,7 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
         </div>
       )}
 
-      {/* Background Section */}
+      {/* Background & Video Area Position/Size Section */}
       {showBackground && (
         <>
           <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -869,7 +931,7 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
                   style={{ flex: 1 }}
                 >
                   <ImagePlus size={15} />
-                  {background.imageUrl ? 'Replace Background Image' : 'Upload Background Image'}
+                  {background.imageUrl ? 'Replace Background Photo' : 'Upload Background Photo'}
                 </button>
                 {background.imageUrl && (
                   <button
@@ -886,18 +948,52 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
 
           <div className="panel-card" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <StepperControl
-              label="Video Box Size"
+              label="Video Width"
               value={background.videoScale}
-              min={0.55}
+              min={0.4}
               max={1}
               step={0.05}
               formatValue={(v) => `${Math.round(v * 100)}%`}
               presets={[
-                { label: '80%', value: 0.8 },
+                { label: '75%', value: 0.75 },
                 { label: '90%', value: 0.9 },
-                { label: '100%', value: 1 }
+                { label: 'Full', value: 1 }
               ]}
               onChange={(v) => onUpdateBackground({ videoScale: v })}
+            />
+            <StepperControl
+              label="Video Height"
+              value={background.videoHeightScale ?? (background.videoScale >= 0.99 ? 1 : background.videoScale * 0.88)}
+              min={0.35}
+              max={1}
+              step={0.05}
+              formatValue={(v) => `${Math.round(v * 100)}%`}
+              presets={[
+                { label: 'Square', value: 0.56 },
+                { label: '80%', value: 0.8 },
+                { label: 'Full', value: 1 }
+              ]}
+              onChange={(v) => onUpdateBackground({ videoHeightScale: v })}
+            />
+            <StepperControl
+              label="Move Left/Right"
+              value={background.videoOffsetX || 0}
+              min={-0.3}
+              max={0.3}
+              step={0.03}
+              formatValue={(v) => `${Math.round(v * 100)}%`}
+              presets={[{ label: 'Center', value: 0 }]}
+              onChange={(v) => onUpdateBackground({ videoOffsetX: v })}
+            />
+            <StepperControl
+              label="Move Up/Down"
+              value={background.videoOffsetY}
+              min={-0.3}
+              max={0.3}
+              step={0.03}
+              formatValue={(v) => `${Math.round(v * 100)}%`}
+              presets={[{ label: 'Center', value: 0 }]}
+              onChange={(v) => onUpdateBackground({ videoOffsetY: v })}
             />
             <StepperControl
               label="Corner Radius"
@@ -907,16 +1003,6 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
               step={4}
               formatValue={(v) => `${v}px`}
               onChange={(v) => onUpdateBackground({ videoCornerRadius: v })}
-            />
-            <StepperControl
-              label="Vertical Offset"
-              value={background.videoOffsetY}
-              min={-0.16}
-              max={0.16}
-              step={0.02}
-              formatValue={(v) => `${Math.round(v * 100)}%`}
-              presets={[{ label: 'Center', value: 0 }]}
-              onChange={(v) => onUpdateBackground({ videoOffsetY: v })}
             />
             <StepperControl
               label="Border Width"

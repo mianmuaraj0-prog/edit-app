@@ -60,6 +60,29 @@ export function setSessionGeminiKey(key: string) {
   }
 }
 
+export async function callGeminiJsonAny<T>(
+  parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>
+): Promise<T> {
+  const apiKey = getStoredGeminiKey();
+  if (apiKey) {
+    return callGeminiJson<T>(apiKey, parts);
+  }
+  // Try Vercel serverless proxy (/api/gemini) when no browser key is supplied
+  const proxyResp = await fetch('/api/gemini', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ parts, temperature: 0.45 })
+  });
+  if (!proxyResp.ok) {
+    throw new Error('No Gemini API key configured.');
+  }
+  const proxyData = (await proxyResp.json()) as { ok?: boolean; result?: T };
+  if (!proxyData?.ok || !proxyData.result) {
+    throw new Error('Gemini proxy returned empty response.');
+  }
+  return proxyData.result;
+}
+
 async function callGeminiJson<T>(
   apiKey: string,
   parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>
@@ -565,7 +588,7 @@ export async function runMasterAutoEdit(
   let hashtags = buildDefaultHashtags(style, template, platform);
   let geminiUsed = false;
 
-  if (apiKey && sourceClips.length > 0) {
+  if (sourceClips.length > 0) {
     try {
       const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
         {
@@ -577,7 +600,7 @@ export async function runMasterAutoEdit(
       ];
       const frames = await extractClipKeyframesBase64(sourceClips[0], 2);
       frames.forEach((b64) => parts.push({ inlineData: { mimeType: 'image/jpeg', data: b64 } }));
-      const aiMeta = await callGeminiJson<{
+      const aiMeta = await callGeminiJsonAny<{
         detectedTopic: string;
         topHeadline: string;
         bottomHeadline: string;
@@ -588,7 +611,7 @@ export async function runMasterAutoEdit(
         hook: string;
         description: string;
         hashtags: string[];
-      }>(apiKey, parts);
+      }>(parts);
 
       if (aiMeta.detectedTopic) detectedTopic = aiMeta.detectedTopic;
       if (aiMeta.topHeadline) topText = aiMeta.topHeadline;
@@ -861,7 +884,7 @@ export async function runAiCaptions(
 ): Promise<{ captions: CaptionSegment[]; usedGemini: boolean }> {
   const apiKey = getStoredGeminiKey();
 
-  if (apiKey && clips.length > 0) {
+  if (clips.length > 0) {
     try {
       const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
         {
@@ -879,9 +902,9 @@ export async function runAiCaptions(
         const frames = await extractClipKeyframesBase64(clip, 2);
         frames.forEach((b64) => parts.push({ inlineData: { mimeType: 'image/jpeg', data: b64 } }));
       }
-      const res = await callGeminiJson<{
+      const res = await callGeminiJsonAny<{
         captions: Array<{ startSec: number; endSec: number; text: string; urduText?: string }>;
-      }>(apiKey, parts);
+      }>(parts);
       if (res.captions?.length) {
         return {
           captions: res.captions.map((c) => ({
@@ -942,7 +965,7 @@ export async function runCopyrightShieldCheck(
 ): Promise<CopyrightCheckReport> {
   const apiKey = getStoredGeminiKey();
 
-  if (apiKey && clips.length > 0) {
+  if (clips.length > 0) {
     try {
       const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
         {
@@ -962,7 +985,7 @@ export async function runCopyrightShieldCheck(
         frames.forEach((b64) => parts.push({ inlineData: { mimeType: 'image/jpeg', data: b64 } }));
       }
 
-      const res = await callGeminiJson<{
+      const res = await callGeminiJsonAny<{
         overallLevel: 'safe' | 'caution' | 'high_risk';
         score: number;
         summary: string;
@@ -978,7 +1001,7 @@ export async function runCopyrightShieldCheck(
           recommendation: string;
           shouldMuteAudio: boolean;
         }>;
-      }>(apiKey, parts);
+      }>(parts);
 
       return {
         overallLevel: res.overallLevel || 'caution',

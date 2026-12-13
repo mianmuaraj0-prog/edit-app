@@ -2,6 +2,8 @@ import {
   AiEnhancementSettings,
   BackgroundConfig,
   CaptionSegment,
+  CaptionStyleConfig,
+  CustomFontAsset,
   ExportQuality,
   ExportResult,
   FrameSystemConfig,
@@ -42,6 +44,8 @@ export interface ExportOptions {
   motionGraphics: MotionGraphicItem[];
   stickers: StickerOverlay[];
   captions: CaptionSegment[];
+  captionStyle?: CaptionStyleConfig;
+  customFonts?: CustomFontAsset[];
   burnCaptions: boolean;
   sfxEvents: SfxEvent[];
   music: MusicTrack | null;
@@ -74,6 +78,8 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
     motionGraphics,
     stickers,
     captions,
+    captionStyle,
+    customFonts,
     burnCaptions,
     sfxEvents,
     music,
@@ -104,6 +110,7 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
     ...imageOverlays.map((ov) => ov.url),
     frame.customFrameUrl,
     frame.logoArea.imageUrl,
+    frame.watermark.imageUrl,
     frame.leftOverlay.imageUrl,
     frame.rightOverlay.imageUrl
   ].filter((u): u is string => Boolean(u));
@@ -296,7 +303,7 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
 
           drawImageOverlays(ctx, renderW, renderH, globalTime, imageOverlays, imageMap);
 
-          drawFrameSystem(ctx, renderW, renderH, globalTime, frame, imageMap);
+          drawFrameSystem(ctx, renderW, renderH, globalTime, frame, imageMap, customFonts);
 
           drawMotionGraphics(ctx, renderW, renderH, globalTime, motionGraphics);
 
@@ -311,7 +318,10 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
             captions,
             burnCaptions,
             enhancements.viralProgressBar,
-            frame.bottomBanner.enabled
+            frame.bottomBanner.enabled,
+            null,
+            captionStyle,
+            customFonts
           );
 
           const pct = Math.min(99, Math.round((globalTime / Math.max(0.1, totalDurationSec)) * 100));

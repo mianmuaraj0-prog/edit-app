@@ -120,7 +120,8 @@ export type FontFamilyKey =
   | 'arabic'
   | 'news_condensed'
   | 'english_bold'
-  | 'english_clean';
+  | 'english_clean'
+  | (string & {});
 
 export const FONT_FAMILIES: Record<FontFamilyKey, { label: string; css: string; rtlDefault?: boolean }> = {
   urdu: {
@@ -209,8 +210,10 @@ export interface BackgroundConfig {
   gradientEnd: string;
   gradientAngle: number;
   imageUrl: string | null;
-  videoScale: number;
-  videoOffsetY: number;
+  videoScale: number; // width scale 0.35..1.0
+  videoHeightScale?: number; // height multiplier 0.35..1.05
+  videoOffsetX?: number; // -0.35..0.35
+  videoOffsetY: number; // -0.35..0.35
   videoCornerRadius: number;
   videoBorderColor: string;
   videoBorderWidth: number;
@@ -229,6 +232,9 @@ export interface HeadlineBannerConfig {
   strokeWidth: number;
   shadowBlur: number;
   tickerScroll: boolean;
+  heightScale?: number; // 0.7..1.8
+  fullWidthStretch?: boolean;
+  offsetY?: number; // -0.06..0.15
 }
 
 export interface SideOverlaySlotConfig {
@@ -242,7 +248,9 @@ export interface SideOverlaySlotConfig {
   strokeWidth: number;
   shadowBlur: number;
   imageUrl: string | null;
-  y: number; // 0.25..0.75
+  x?: number; // 0.08..0.92
+  y: number; // 0.15..0.85
+  scale?: number; // 0.6..2.0
 }
 
 export interface LogoAreaConfig {
@@ -260,6 +268,7 @@ export interface LogoAreaConfig {
 export interface WatermarkConfig {
   enabled: boolean;
   text: string;
+  imageUrl?: string | null;
   x: number;
   y: number;
   fontSize: number;
@@ -278,6 +287,44 @@ export interface FrameSystemConfig {
   customFrameOpacity: number;
 }
 
+export type CaptionPresetStyle =
+  | 'capcut_box'
+  | 'tiktok_pop'
+  | 'karaoke_glow'
+  | 'urdu_gold'
+  | 'minimal_clean';
+
+export interface CaptionStyleConfig {
+  preset: CaptionPresetStyle;
+  fontFamily: FontFamilyKey;
+  fontSize: number;
+  color: string;
+  bgColor: string;
+  strokeColor: string;
+  strokeWidth: number;
+  shadowBlur: number;
+  positionY: number; // 0.2..0.9
+}
+
+export const DEFAULT_CAPTION_STYLE: CaptionStyleConfig = {
+  preset: 'capcut_box',
+  fontFamily: 'urdu',
+  fontSize: 26,
+  color: '#ffffff',
+  bgColor: 'rgba(10, 12, 18, 0.85)',
+  strokeColor: '#000000',
+  strokeWidth: 3,
+  shadowBlur: 6,
+  positionY: 0.78
+};
+
+export interface CustomFontAsset {
+  id: string;
+  name: string;
+  family: string;
+  dataUrl: string;
+}
+
 export interface SavedReelTemplate {
   id: string;
   name: string;
@@ -286,6 +333,67 @@ export interface SavedReelTemplate {
   styleMode: EditorStyleMode;
   frame: FrameSystemConfig;
   background: BackgroundConfig;
+}
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  email: string;
+  avatarUrl?: string;
+  provider: 'google' | 'email';
+  emailVerified: boolean;
+  verificationCode?: string;
+  createdAt: number;
+}
+
+export interface SavedProjectSnapshot {
+  id: string;
+  name: string;
+  savedAt: number;
+  platform: TargetPlatform;
+  quality: ExportQuality;
+  styleMode: EditorStyleMode;
+  selectedTemplateId: ReelTemplateId;
+  headlineLanguage: HeadlineLanguage;
+  topicHint: string;
+  frame: FrameSystemConfig;
+  background: BackgroundConfig;
+  captionStyle: CaptionStyleConfig;
+  overlays: TextOverlay[];
+  captions: CaptionSegment[];
+  stickers: StickerOverlay[];
+  motionGraphics: MotionGraphicItem[];
+}
+
+export interface ExportHistoryItem {
+  id: string;
+  fileName: string;
+  platform: TargetPlatform;
+  quality: ExportQuality;
+  durationSec: number;
+  sizeBytes: number;
+  exportedAt: number;
+  emailNotified: boolean;
+}
+
+export interface EmailNotificationRecord {
+  id: string;
+  to: string;
+  subject: string;
+  kind: 'welcome' | 'verification' | 'password_reset' | 'export_complete';
+  previewText: string;
+  code?: string;
+  sentAt: number;
+  deliveryMode: 'live_api' | 'local_preview';
+  statusNote: string;
+}
+
+export interface AssistantChatItem {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  actionsTaken?: string[];
+  timestamp: number;
 }
 
 export interface ChromaKeySettings {

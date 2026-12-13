@@ -2,7 +2,10 @@ import {
   AiEnhancementSettings,
   BackgroundConfig,
   CaptionSegment,
+  CaptionStyleConfig,
   ColorFilter,
+  CustomFontAsset,
+  DEFAULT_CAPTION_STYLE,
   FONT_FAMILIES,
   FrameSystemConfig,
   HeadlineBannerConfig,
@@ -15,6 +18,7 @@ import {
   VideoClip,
   VideoOverlayClip
 } from '../types/editor';
+import { resolveFontSpec } from '../services/fontService';
 import { drawChromaKeyedVideo } from './chromaKey';
 
 export function hasRtlChars(text: string): boolean {
@@ -100,6 +104,20 @@ export function drawTemplateBackground(
   ctx.restore();
 }
 
+export function getVideoBoxRect(canvasW: number, canvasH: number, background?: BackgroundConfig) {
+  const vScale = background ? Math.max(0.35, Math.min(1, background.videoScale)) : 1;
+  const vHeightMult = background?.videoHeightScale ?? (vScale >= 0.99 ? 1 : vScale * 0.88);
+  const vOffsetX = background ? (background.videoOffsetX || 0) * canvasW : 0;
+  const vOffsetY = background ? background.videoOffsetY * canvasH : 0;
+  const boxW = canvasW * vScale;
+  const boxH = vScale >= 0.99 && !background?.videoHeightScale
+    ? canvasH
+    : canvasH * Math.max(0.3, Math.min(1, vHeightMult));
+  const boxX = (canvasW - boxW) / 2 + vOffsetX;
+  const boxY = (canvasH - boxH) / 2 + vOffsetY;
+  return { boxX, boxY, boxW, boxH, vScale };
+}
+
 export function drawEnhancedFrame(
   ctx: CanvasRenderingContext2D,
   video: HTMLVideoElement,
@@ -111,20 +129,17 @@ export function drawEnhancedFrame(
   localElapsedSec: number,
   clipEffectiveDurSec: number,
   globalTimeSec: number,
-  background?: BackgroundConfig
+  background?: BackgroundConfig,
+  isVideoBoxSelected = false
 ) {
   const vw = video.videoWidth || canvasW;
   const vh = video.videoHeight || canvasH;
   if (vw === 0 || vh === 0) return;
 
   const scaleFactor = canvasW / 720;
-  const vScale = background ? Math.max(0.5, Math.min(1, background.videoScale)) : 1;
-  const vOffsetY = background ? background.videoOffsetY * canvasH : 0;
-  const boxW = canvasW * vScale;
-  const boxH = vScale >= 0.99 ? canvasH : canvasH * Math.min(0.84, vScale * 0.88);
-  const boxX = (canvasW - boxW) / 2;
-  const boxY = (canvasH - boxH) / 2 + vOffsetY;
-  const cornerR = background && vScale < 0.99 ? background.videoCornerRadius * scaleFactor : 0;
+  const { boxX, boxY, boxW, boxH, vScale } = getVideoBoxRect(canvasW, canvasH, background);
+  const isFrameBox = vScale < 0.99 || (background?.videoHeightScale ?? 1) < 0.99;
+  const cornerR = background && isFrameBox ? background.videoCornerRadius * scaleFactor : 0;
 
   const transDur = Math.min(clip.transitionDuration, clipEffectiveDurSec * 0.6);
   const transP =
@@ -182,7 +197,7 @@ export function drawEnhancedFrame(
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, cornerR);
     ctx.clip();
-  } else if (vScale < 0.99) {
+  } else if (isFrameBox) {
     ctx.beginPath();
     ctx.rect(boxX, boxY, boxW, boxH);
     ctx.clip();
@@ -204,13 +219,22 @@ export function drawEnhancedFrame(
   }
   ctx.restore();
 
-  if (background && vScale < 0.99 && background.videoBorderWidth > 0) {
+  if (background && isFrameBox && background.videoBorderWidth > 0) {
     ctx.save();
     ctx.strokeStyle = background.videoBorderColor || '#d4af37';
     ctx.lineWidth = background.videoBorderWidth * scaleFactor;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, cornerR);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  if (isVideoBoxSelected) {
+    ctx.save();
+    ctx.strokeStyle = '#2ad4e8';
+    ctx.lineWidth = 3 * scaleFactor;
+    ctx.setLineDash([8 * scaleFactor, 5 * scaleFactor]);
+    ctx.strokeRect(boxX + 2, boxY + 2, boxW - 4, boxH - 4);
     ctx.restore();
   }
 
@@ -324,11 +348,12 @@ export function drawFrameSystem(
   canvasH: number,
   globalTimeSec: number,
   frame: FrameSystemConfig,
-  imageMap: Map<string, HTMLImageElement>
+  imageMap: Map<string, HTMLImageElement>,
+  customFonts: CustomFontAsset[] = []
 ) {
   const scaleFactor = canvasW / 720;
 
-  // 1. Custom Full-Screen Transparent Frame Design PNG (if uploaded)
+  // 1. Custom Full-Screen Transparent Frame Design PNG
   if (frame.customFrameUrl) {
     const frameImg = imageMap.get(frame.customFrameUrl);
     if (frameImg && frameImg.complete && frameImg.naturalWidth > 0) {
@@ -341,22 +366,22 @@ export function drawFrameSystem(
 
   // 2. Top Banner Frame
   if (frame.topBanner.enabled && (frame.topBanner.text.trim() || frame.topBanner.tag.trim())) {
-    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.topBanner, 'top');
+    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.topBanner, 'top', customFonts);
   }
 
   // 3. Bottom Banner Frame
   if (frame.bottomBanner.enabled && (frame.bottomBanner.text.trim() || frame.bottomBanner.tag.trim())) {
-    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.bottomBanner, 'bottom');
+    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.bottomBanner, 'bottom', customFonts);
   }
 
   // 4. Left Overlay Area
   if (frame.leftOverlay.enabled) {
-    drawSideOverlaySlot(ctx, canvasW, canvasH, scaleFactor, frame.leftOverlay, 'left', imageMap);
+    drawSideOverlaySlot(ctx, canvasW, canvasH, scaleFactor, frame.leftOverlay, 'left', imageMap, customFonts);
   }
 
   // 5. Right Overlay Area
   if (frame.rightOverlay.enabled) {
-    drawSideOverlaySlot(ctx, canvasW, canvasH, scaleFactor, frame.rightOverlay, 'right', imageMap);
+    drawSideOverlaySlot(ctx, canvasW, canvasH, scaleFactor, frame.rightOverlay, 'right', imageMap, customFonts);
   }
 
   // 6. Logo Area
@@ -388,20 +413,30 @@ export function drawFrameSystem(
     ctx.restore();
   }
 
-  // 7. Watermark Area
-  if (frame.watermark.enabled && frame.watermark.text.trim()) {
-    const px = Math.round(frame.watermark.fontSize * scaleFactor);
-    const rtl = hasRtlChars(frame.watermark.text);
+  // 7. Watermark Area (Text or Uploaded Watermark Image)
+  if (frame.watermark.enabled) {
+    const wx = frame.watermark.x * canvasW;
+    const wy = frame.watermark.y * canvasH;
+    const wmImg = frame.watermark.imageUrl ? imageMap.get(frame.watermark.imageUrl) : null;
+
     ctx.save();
     ctx.globalAlpha = Math.max(0.1, Math.min(1, frame.watermark.opacity));
-    ctx.font = `700 ${px}px ${rtl ? FONT_FAMILIES.arabic.css : FONT_FAMILIES.english_bold.css}`;
-    ctx.direction = rtl ? 'rtl' : 'ltr';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,0.8)';
-    ctx.shadowBlur = 6 * scaleFactor;
-    ctx.fillStyle = frame.watermark.color || '#ffffff';
-    ctx.fillText(frame.watermark.text, frame.watermark.x * canvasW, frame.watermark.y * canvasH);
+    if (wmImg && wmImg.complete && wmImg.naturalWidth > 0) {
+      const targetW = Math.max(40, frame.watermark.fontSize * 3.8) * scaleFactor;
+      const targetH = targetW * (wmImg.naturalHeight / wmImg.naturalWidth);
+      ctx.drawImage(wmImg, wx - targetW / 2, wy - targetH / 2, targetW, targetH);
+    } else if (frame.watermark.text.trim()) {
+      const px = Math.round(frame.watermark.fontSize * scaleFactor);
+      const rtl = hasRtlChars(frame.watermark.text);
+      ctx.font = `700 ${px}px ${rtl ? FONT_FAMILIES.arabic.css : FONT_FAMILIES.english_bold.css}`;
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,0.8)';
+      ctx.shadowBlur = 6 * scaleFactor;
+      ctx.fillStyle = frame.watermark.color || '#ffffff';
+      ctx.fillText(frame.watermark.text, wx, wy);
+    }
     ctx.restore();
   }
 }
@@ -413,17 +448,24 @@ function drawSideOverlaySlot(
   scaleFactor: number,
   slot: SideOverlaySlotConfig,
   side: 'left' | 'right',
-  imageMap: Map<string, HTMLImageElement>
+  imageMap: Map<string, HTMLImageElement>,
+  customFonts: CustomFontAsset[]
 ) {
   const cy = slot.y * canvasH;
   const edgePad = 18 * scaleFactor;
+  const slotScale = slot.scale ?? 1;
   const img = slot.imageUrl ? imageMap.get(slot.imageUrl) : null;
 
   ctx.save();
   if (img && img.complete && img.naturalWidth > 0) {
-    const w = 84 * scaleFactor;
+    const w = 84 * scaleFactor * slotScale;
     const h = w * (img.naturalHeight / img.naturalWidth);
-    const dx = side === 'left' ? edgePad : canvasW - edgePad - w;
+    const dx =
+      typeof slot.x === 'number'
+        ? slot.x * canvasW - w / 2
+        : side === 'left'
+        ? edgePad
+        : canvasW - edgePad - w;
     ctx.drawImage(img, dx, cy - h / 2, w, h);
     ctx.restore();
     return;
@@ -434,16 +476,21 @@ function drawSideOverlaySlot(
     return;
   }
 
-  const fontSpec = FONT_FAMILIES[slot.fontFamily] || FONT_FAMILIES.english_bold;
+  const fontSpec = resolveFontSpec(slot.fontFamily, customFonts);
   const isRtl = hasRtlChars(slot.text) || Boolean(fontSpec.rtlDefault);
-  const px = Math.round(slot.fontSize * scaleFactor);
+  const px = Math.round(slot.fontSize * scaleFactor * slotScale);
   ctx.font = `700 ${px}px ${fontSpec.css}`;
   ctx.direction = isRtl ? 'rtl' : 'ltr';
 
   const metrics = ctx.measureText(slot.text);
-  const boxW = Math.min(canvasW * 0.4, metrics.width + 26 * scaleFactor);
+  const boxW = Math.min(canvasW * 0.45, metrics.width + 26 * scaleFactor);
   const boxH = px * (isRtl ? 1.6 : 1.3) + 14 * scaleFactor;
-  const boxX = side === 'left' ? edgePad : canvasW - edgePad - boxW;
+  const boxX =
+    typeof slot.x === 'number'
+      ? Math.max(8, Math.min(canvasW - boxW - 8, slot.x * canvasW - boxW / 2))
+      : side === 'left'
+      ? edgePad
+      : canvasW - edgePad - boxW;
   const boxY = cy - boxH / 2;
 
   if (slot.shadowBlur > 0) {
@@ -475,14 +522,17 @@ function drawSingleBanner(
   scaleFactor: number,
   globalTimeSec: number,
   banner: HeadlineBannerConfig,
-  position: 'top' | 'bottom'
+  position: 'top' | 'bottom',
+  customFonts: CustomFontAsset[]
 ) {
   const isTop = position === 'top';
-  const fontSpec = FONT_FAMILIES[banner.fontFamily] || FONT_FAMILIES.english_bold;
+  const fontSpec = resolveFontSpec(banner.fontFamily, customFonts);
   const fontPx = Math.round(banner.fontSize * scaleFactor);
   const tagFontPx = Math.round(16 * scaleFactor);
-  const marginX = 24 * scaleFactor;
+  const stretch = Boolean(banner.fullWidthStretch);
+  const marginX = stretch ? 0 : 24 * scaleFactor;
   const boxW = canvasW - marginX * 2;
+  const hScale = Math.max(0.7, Math.min(1.9, banner.heightScale ?? 1));
 
   ctx.save();
   ctx.font = `700 ${fontPx}px ${fontSpec.css}`;
@@ -494,17 +544,20 @@ function drawSingleBanner(
 
   const lineH = fontPx * (isRtl ? 1.65 : 1.24);
   const tagPad = banner.tag.trim() ? 30 * scaleFactor : 8 * scaleFactor;
-  const boxH = Math.max(76 * scaleFactor, lines.length * lineH + tagPad + 20 * scaleFactor);
-  const boxY = isTop ? 22 * scaleFactor : canvasH - boxH - 22 * scaleFactor;
+  const baseH = Math.max(76 * scaleFactor, lines.length * lineH + tagPad + 20 * scaleFactor);
+  const boxH = baseH * hScale;
+  const yNudge = (banner.offsetY ?? 0) * canvasH;
+  const edgeOffset = stretch ? 0 : 22 * scaleFactor;
+  const boxY = isTop ? edgeOffset + yNudge : canvasH - boxH - edgeOffset + yNudge;
 
   ctx.fillStyle = banner.bgColor || '#131722';
   ctx.beginPath();
-  ctx.roundRect(marginX, boxY, boxW, boxH, 16 * scaleFactor);
+  ctx.roundRect(marginX, boxY, boxW, boxH, stretch ? 0 : 16 * scaleFactor);
   ctx.fill();
 
   ctx.fillStyle = banner.accentColor || '#ff5e3a';
   ctx.beginPath();
-  ctx.roundRect(marginX, isTop ? boxY : boxY + boxH - 5 * scaleFactor, boxW, 5 * scaleFactor, 4 * scaleFactor);
+  ctx.roundRect(marginX, isTop ? boxY : boxY + boxH - 5 * scaleFactor, boxW, 5 * scaleFactor, stretch ? 0 : 4 * scaleFactor);
   ctx.fill();
 
   let textCenterY = boxY + boxH / 2;
@@ -699,7 +752,9 @@ export function drawOverlaysCaptionsAndBar(
   burnCaptions: boolean,
   showViralBar: boolean,
   bottomBannerEnabled = false,
-  selectedOverlayId?: string | null
+  selectedOverlayId?: string | null,
+  captionStyle: CaptionStyleConfig = DEFAULT_CAPTION_STYLE,
+  customFonts: CustomFontAsset[] = []
 ) {
   const scaleFactor = canvasW / 720;
 
@@ -736,7 +791,7 @@ export function drawOverlaysCaptionsAndBar(
       displayTxt = ov.text.slice(0, chars);
     }
 
-    const fontSpec = FONT_FAMILIES[ov.fontFamily] || FONT_FAMILIES.english_bold;
+    const fontSpec = resolveFontSpec(ov.fontFamily, customFonts);
     const isRtl = hasRtlChars(displayTxt) || Boolean(fontSpec.rtlDefault);
     const fontPx = Math.round(ov.fontSize * scaleFactor * scaleAnim);
 
@@ -808,9 +863,21 @@ export function drawOverlaysCaptionsAndBar(
     if (activeCaption) {
       const displayLine = activeCaption.urduText || activeCaption.text;
       const isRtl = hasRtlChars(displayLine);
-      const fontPx = Math.round((isRtl ? 26 : 25) * scaleFactor);
+      const fontSpec = resolveFontSpec(
+        isRtl && captionStyle.fontFamily !== 'arabic' && !customFonts.some((f) => f.id === captionStyle.fontFamily)
+          ? 'urdu'
+          : captionStyle.fontFamily,
+        customFonts
+      );
+      const elapsed = globalTimeSec - activeCaption.startSec;
+      const popScale =
+        captionStyle.preset === 'tiktok_pop' && elapsed < 0.22
+          ? 0.78 + (elapsed / 0.22) * 0.28
+          : 1;
+      const fontPx = Math.round(captionStyle.fontSize * scaleFactor * popScale);
+
       ctx.save();
-      ctx.font = `700 ${fontPx}px ${isRtl ? FONT_FAMILIES.urdu.css : FONT_FAMILIES.english_clean.css}`;
+      ctx.font = `700 ${fontPx}px ${fontSpec.css}`;
       ctx.direction = isRtl ? 'rtl' : 'ltr';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -819,19 +886,37 @@ export function drawOverlaysCaptionsAndBar(
       const lines = wrapText(ctx, displayLine, maxWidth, 2);
       const lineHeight = fontPx * (isRtl ? 1.58 : 1.28);
       const totalH = lines.length * lineHeight + 16 * scaleFactor;
-      const centerY = bottomBannerEnabled ? canvasH * 0.72 : canvasH * 0.83;
+      const basePos = bottomBannerEnabled ? Math.min(0.74, captionStyle.positionY) : captionStyle.positionY;
+      const centerY = canvasH * basePos;
 
       const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
       const boxW = Math.min(canvasW * 0.9, widest + 34 * scaleFactor);
 
-      ctx.fillStyle = 'rgba(10, 12, 18, 0.85)';
-      ctx.beginPath();
-      ctx.roundRect(canvasW / 2 - boxW / 2, centerY - totalH / 2, boxW, totalH, 14 * scaleFactor);
-      ctx.fill();
+      if (captionStyle.preset === 'capcut_box' || captionStyle.preset === 'urdu_gold') {
+        ctx.fillStyle = captionStyle.preset === 'urdu_gold' ? 'rgba(6, 44, 34, 0.9)' : captionStyle.bgColor;
+        ctx.beginPath();
+        ctx.roundRect(canvasW / 2 - boxW / 2, centerY - totalH / 2, boxW, totalH, 14 * scaleFactor);
+        ctx.fill();
+      } else if (captionStyle.preset === 'karaoke_glow') {
+        ctx.fillStyle = 'rgba(255, 94, 58, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(canvasW / 2 - boxW / 2, centerY - totalH / 2, boxW, totalH, 14 * scaleFactor);
+        ctx.fill();
+      }
 
-      ctx.fillStyle = '#ffffff';
+      if (captionStyle.shadowBlur > 0) {
+        ctx.shadowColor = captionStyle.preset === 'karaoke_glow' ? '#ff5e3a' : 'rgba(0,0,0,0.85)';
+        ctx.shadowBlur = captionStyle.shadowBlur * scaleFactor;
+      }
+
       lines.forEach((line, idx) => {
         const y = centerY - ((lines.length - 1) * lineHeight) / 2 + idx * lineHeight;
+        if (captionStyle.strokeWidth > 0) {
+          ctx.lineWidth = captionStyle.strokeWidth * scaleFactor;
+          ctx.strokeStyle = captionStyle.strokeColor || '#000000';
+          ctx.strokeText(line, canvasW / 2, y);
+        }
+        ctx.fillStyle = captionStyle.preset === 'urdu_gold' ? '#fde68a' : captionStyle.color;
         ctx.fillText(line, canvasW / 2, y);
       });
       ctx.restore();

@@ -10,10 +10,14 @@ import {
   Sparkles,
   Trash2,
   Type,
+  Upload,
   Zap
 } from 'lucide-react';
 import {
+  CaptionPresetStyle,
   CaptionSegment,
+  CaptionStyleConfig,
+  CustomFontAsset,
   FONT_FAMILIES,
   FontFamilyKey,
   ImageOverlay,
@@ -37,6 +41,8 @@ interface TextAndCaptionsPanelProps {
   motionGraphics: MotionGraphicItem[];
   stickers: StickerOverlay[];
   captions: CaptionSegment[];
+  captionStyle: CaptionStyleConfig;
+  customFonts: CustomFontAsset[];
   burnCaptions: boolean;
   isGeneratingCaptions: boolean;
   onAddOverlay: (overlay: TextOverlay) => void;
@@ -53,6 +59,9 @@ interface TextAndCaptionsPanelProps {
   onRemoveSticker: (id: string) => void;
   onGenerateAiCaptions: () => void;
   onUpdateCaption: (id: string, patch: Partial<CaptionSegment>) => void;
+  onUpdateCaptionStyle: (patch: Partial<CaptionStyleConfig>) => void;
+  onImportCustomFont: (file: File) => void;
+  onRemoveCustomFont: (id: string) => void;
   onAddCaption: (caption: CaptionSegment) => void;
   onRemoveCaption: (id: string) => void;
   onToggleBurnCaptions: () => void;
@@ -78,6 +87,14 @@ const TEXT_ANIMS: Array<{ id: TextAnimationType; label: string }> = [
   { id: 'none', label: 'Static' }
 ];
 
+const CAPTION_PRESETS: Array<{ id: CaptionPresetStyle; label: string }> = [
+  { id: 'capcut_box', label: 'CapCut Box' },
+  { id: 'tiktok_pop', label: 'TikTok Pop' },
+  { id: 'karaoke_glow', label: 'Karaoke Coral' },
+  { id: 'urdu_gold', label: 'Urdu Gold' },
+  { id: 'minimal_clean', label: 'Clean Outline' }
+];
+
 const MOTION_PRESETS: Array<{ type: MotionGraphicType; label: string; color: string }> = [
   { type: 'live_pulse', label: 'LIVE Pulse', color: '#ef4444' },
   { type: 'audio_spectrum', label: 'Spectrum Bars', color: '#2ad4e8' },
@@ -96,6 +113,8 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
   motionGraphics,
   stickers,
   captions,
+  captionStyle,
+  customFonts,
   burnCaptions,
   isGeneratingCaptions,
   onAddOverlay,
@@ -112,12 +131,16 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
   onRemoveSticker,
   onGenerateAiCaptions,
   onUpdateCaption,
+  onUpdateCaptionStyle,
+  onImportCustomFont,
+  onRemoveCustomFont,
   onAddCaption,
   onRemoveCaption,
   onToggleBurnCaptions
 }) => {
   const pngInputRef = useRef<HTMLInputElement | null>(null);
   const videoOverlayInputRef = useRef<HTMLInputElement | null>(null);
+  const fontInputRef = useRef<HTMLInputElement | null>(null);
 
   const [textValue, setTextValue] = useState('');
   const [fontFamily, setFontFamily] = useState<FontFamilyKey>('urdu');
@@ -327,14 +350,35 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
           e.target.value = '';
         }}
       />
+      <input
+        ref={fontInputRef}
+        type="file"
+        accept=".ttf,.otf,.woff,.woff2"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onImportCustomFont(f);
+          e.target.value = '';
+        }}
+      />
 
       {/* Text Overlays */}
       {showText && (
         <>
           <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Type size={16} style={{ color: 'var(--coral)' }} />
-              <h3 style={{ fontSize: 15 }}>Add Text (Urdu / Arabic / English)</h3>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Type size={16} style={{ color: 'var(--coral)' }} />
+                <h3 style={{ fontSize: 15 }}>Add Text (Urdu / Arabic / English)</h3>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => fontInputRef.current?.click()}
+                style={{ minHeight: 32, padding: '4px 9px', fontSize: 11 }}
+              >
+                <Upload size={12} /> Import Font (.ttf)
+              </button>
             </div>
 
             <div style={{ display: 'flex', gap: 8 }}>
@@ -362,6 +406,25 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
                 >
                   {FONT_FAMILIES[fk].label}
                 </button>
+              ))}
+              {customFonts.map((cf) => (
+                <div key={cf.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                  <button
+                    type="button"
+                    className={`chip ${fontFamily === cf.id ? 'active' : ''}`}
+                    onClick={() => setFontFamily(cf.id)}
+                  >
+                    {cf.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveCustomFont(cf.id)}
+                    style={{ background: 'none', border: 'none', color: 'var(--crimson)', cursor: 'pointer', fontSize: 13 }}
+                    title="Remove font"
+                  >
+                    ×
+                  </button>
+                </div>
               ))}
             </div>
 
@@ -736,117 +799,200 @@ export const TextAndCaptionsPanel: React.FC<TextAndCaptionsPanelProps> = ({
 
       {/* Captions Section */}
       {showCaptions && (
-        <div
-          className="panel-card"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-            gridColumn: section === 'captions' ? '1 / -1' : undefined
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Captions size={16} style={{ color: 'var(--indigo)' }} />
-              <h3 style={{ fontSize: 15 }}>AI Subtitles &amp; Urdu Captions</h3>
-            </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={isGeneratingCaptions || totalDurationSec <= 0}
-                onClick={onGenerateAiCaptions}
-                style={{ minHeight: 36, padding: '5px 12px' }}
-              >
-                <Sparkles size={14} />
-                {isGeneratingCaptions ? 'Syncing...' : 'Auto Sync Captions'}
-              </button>
+        <>
+          <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <Captions size={16} style={{ color: 'var(--indigo)' }} />
+                <h3 style={{ fontSize: 15 }}>CapCut &amp; TikTok Captions</h3>
+              </div>
               <button
                 type="button"
                 className="btn btn-ghost"
-                disabled={isDictating || totalDurationSec <= 0}
-                onClick={handleVoiceDictation}
-                style={{ minHeight: 36, padding: '5px 11px' }}
+                onClick={() => fontInputRef.current?.click()}
+                style={{ minHeight: 32, padding: '4px 9px', fontSize: 11 }}
               >
-                <Mic size={14} />
-                {isDictating ? 'Listening...' : 'Voice Dictate'}
+                <Upload size={12} /> Import Font
               </button>
-              {captions.length > 0 && (
+            </div>
+
+            <div className="wrap-row">
+              {CAPTION_PRESETS.map((cp) => (
                 <button
+                  key={cp.id}
                   type="button"
-                  className="btn btn-ghost"
-                  onClick={handleDownloadSrt}
-                  style={{ minHeight: 36, padding: '5px 11px' }}
+                  className={`chip ${captionStyle.preset === cp.id ? 'active' : ''}`}
+                  onClick={() => onUpdateCaptionStyle({ preset: cp.id })}
                 >
-                  <Download size={14} /> .SRT
+                  {cp.label}
                 </button>
-              )}
-              <button
-                type="button"
-                className={`chip ${burnCaptions ? 'active' : ''}`}
-                onClick={onToggleBurnCaptions}
-              >
-                {burnCaptions ? 'Burn-In On' : 'Off'}
-              </button>
+              ))}
+            </div>
+
+            <div className="wrap-row">
+              {(Object.keys(FONT_FAMILIES) as FontFamilyKey[]).map((fk) => (
+                <button
+                  key={fk}
+                  type="button"
+                  className={`chip indigo ${captionStyle.fontFamily === fk ? 'active' : ''}`}
+                  onClick={() => onUpdateCaptionStyle({ fontFamily: fk })}
+                >
+                  {FONT_FAMILIES[fk].label}
+                </button>
+              ))}
+              {customFonts.map((cf) => (
+                <button
+                  key={cf.id}
+                  type="button"
+                  className={`chip ${captionStyle.fontFamily === cf.id ? 'active' : ''}`}
+                  onClick={() => onUpdateCaptionStyle({ fontFamily: cf.id })}
+                >
+                  {cf.name}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <StepperControl
+                label="Size"
+                value={captionStyle.fontSize}
+                min={18}
+                max={42}
+                step={2}
+                formatValue={(v) => `${v}px`}
+                onChange={(v) => onUpdateCaptionStyle({ fontSize: v })}
+              />
+              <StepperControl
+                label="Vertical Pos"
+                value={captionStyle.positionY}
+                min={0.25}
+                max={0.88}
+                step={0.05}
+                formatValue={(v) => `${Math.round(v * 100)}%`}
+                onChange={(v) => onUpdateCaptionStyle({ positionY: v })}
+              />
+              <StepperControl
+                label="Stroke"
+                value={captionStyle.strokeWidth}
+                min={0}
+                max={8}
+                step={1}
+                formatValue={(v) => `${v}px`}
+                onChange={(v) => onUpdateCaptionStyle({ strokeWidth: v })}
+              />
+              <StepperControl
+                label="Shadow"
+                value={captionStyle.shadowBlur}
+                min={0}
+                max={20}
+                step={2}
+                formatValue={(v) => `${v}px`}
+                onChange={(v) => onUpdateCaptionStyle({ shadowBlur: v })}
+              />
             </div>
           </div>
 
-          {dictationError && (
-            <div style={{ fontSize: 12, color: 'var(--amber)' }}>{dictationError}</div>
-          )}
-
-          {captions.length > 0 && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
-              {captions.map((cap) => (
-                <div
-                  key={cap.id}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 5,
-                    background: 'var(--surface-2)',
-                    padding: 8,
-                    borderRadius: 10
-                  }}
+          <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              <h3 style={{ fontSize: 15 }}>Urdu / English / Arabic Subtitles</h3>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={isGeneratingCaptions || totalDurationSec <= 0}
+                  onClick={onGenerateAiCaptions}
+                  style={{ minHeight: 34, padding: '5px 11px' }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      {formatTime(cap.startSec, true)} – {formatTime(cap.endSec, true)}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      onClick={() => onRemoveCaption(cap.id)}
-                      style={{ padding: '3px 7px', minHeight: 26 }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    className="input-field"
-                    placeholder="English caption..."
-                    value={cap.text}
-                    dir="auto"
-                    onChange={(e) => onUpdateCaption(cap.id, { text: e.target.value })}
-                    style={{ minHeight: 32, padding: '4px 9px' }}
-                  />
-                  <input
-                    type="text"
-                    className="input-field"
-                    placeholder="Urdu / Arabic caption..."
-                    value={cap.urduText || ''}
-                    dir="rtl"
-                    onChange={(e) =>
-                      onUpdateCaption(cap.id, { urduText: e.target.value || undefined })
-                    }
-                    style={{ minHeight: 32, padding: '4px 9px' }}
-                  />
-                </div>
-              ))}
+                  <Sparkles size={14} />
+                  {isGeneratingCaptions ? 'Syncing...' : 'Auto Captions'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={isDictating || totalDurationSec <= 0}
+                  onClick={handleVoiceDictation}
+                  style={{ minHeight: 34, padding: '5px 10px' }}
+                >
+                  <Mic size={14} />
+                  {isDictating ? 'Listening...' : 'Voice'}
+                </button>
+                {captions.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={handleDownloadSrt}
+                    style={{ minHeight: 34, padding: '5px 10px' }}
+                  >
+                    <Download size={14} /> .SRT
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`chip ${burnCaptions ? 'active' : ''}`}
+                  onClick={onToggleBurnCaptions}
+                >
+                  {burnCaptions ? 'Burn-In On' : 'Off'}
+                </button>
+              </div>
             </div>
-          )}
-        </div>
+
+            {dictationError && (
+              <div style={{ fontSize: 12, color: 'var(--amber)' }}>{dictationError}</div>
+            )}
+
+            {captions.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7, maxHeight: 165, overflowY: 'auto' }}>
+                {captions.map((cap) => (
+                  <div
+                    key={cap.id}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 5,
+                      background: 'var(--surface-2)',
+                      padding: 8,
+                      borderRadius: 10
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {formatTime(cap.startSec, true)} – {formatTime(cap.endSec, true)}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        onClick={() => onRemoveCaption(cap.id)}
+                        style={{ padding: '3px 7px', minHeight: 26 }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      className="input-field"
+                      placeholder="English / Arabic caption..."
+                      value={cap.text}
+                      dir="auto"
+                      onChange={(e) => onUpdateCaption(cap.id, { text: e.target.value })}
+                      style={{ minHeight: 32, padding: '4px 9px' }}
+                    />
+                    <input
+                      type="text"
+                      className="input-field"
+                      placeholder="Urdu caption..."
+                      value={cap.urduText || ''}
+                      dir="rtl"
+                      onChange={(e) =>
+                        onUpdateCaption(cap.id, { urduText: e.target.value || undefined })
+                      }
+                      style={{ minHeight: 32, padding: '4px 9px' }}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   );
