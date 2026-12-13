@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { ColorFilter, TransitionType, VideoClip } from '../types/editor';
 import { formatTime, getEffectiveClipDuration } from '../utils/formatters';
+import { StepperControl } from './StepperControl';
 
 interface TimelinePanelProps {
   clips: VideoClip[];
@@ -59,7 +60,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const selectedClip = clips.find((c) => c.id === selectedClipId) || clips[0] || null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div className="tray-grid">
       <input
         ref={fileInputRef}
         type="file"
@@ -72,13 +73,13 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         }}
       />
 
-      {/* Upload / Merge Strip */}
-      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {/* Clips Strip */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <div>
-            <h3 style={{ fontSize: 16 }}>Clips &amp; Merge Timeline ({clips.length})</h3>
-            <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
-              Upload raw videos — AI cuts silences or let you trim &amp; merge manually.
+            <h3 style={{ fontSize: 15 }}>Clips ({clips.length})</h3>
+            <p style={{ margin: '2px 0 0', fontSize: 11, color: 'var(--text-muted)' }}>
+              Tap a clip to cut, trim, speed up, or apply green screen
             </p>
           </div>
           <button
@@ -86,8 +87,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             className="btn btn-primary"
             disabled={isImporting}
             onClick={() => fileInputRef.current?.click()}
+            style={{ minHeight: 36, padding: '6px 12px' }}
           >
-            <Plus size={16} />
+            <Plus size={15} />
             {isImporting ? 'Loading...' : 'Add Clips'}
           </button>
         </div>
@@ -97,21 +99,21 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             onClick={() => fileInputRef.current?.click()}
             style={{
               border: '1.5px dashed var(--border)',
-              borderRadius: 14,
-              padding: 24,
+              borderRadius: 12,
+              padding: 18,
               textAlign: 'center',
               cursor: 'pointer',
               background: 'var(--surface-2)'
             }}
           >
-            <Upload size={28} style={{ color: 'var(--coral)', marginBottom: 8 }} />
-            <div style={{ fontWeight: 600, fontSize: 14 }}>Tap to Upload Videos</div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-              MP4, MOV, WebM · Multi-clip cut &amp; merge supported
+            <Upload size={24} style={{ color: 'var(--coral)', marginBottom: 6 }} />
+            <div style={{ fontWeight: 600, fontSize: 13 }}>Tap to Upload Videos</div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+              MP4, MOV, WebM · Multi-clip cut &amp; merge
             </div>
           </div>
         ) : (
-          <div className="scroll-row">
+          <div className="wrap-row">
             {clips.map((clip, idx) => {
               const active = selectedClip?.id === clip.id;
               const effDur = getEffectiveClipDuration(clip.trimStart, clip.trimEnd, clip.speed);
@@ -120,19 +122,18 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   key={clip.id}
                   onClick={() => onSelectClip(clip.id)}
                   style={{
-                    minWidth: 138,
-                    maxWidth: 150,
-                    padding: 8,
-                    borderRadius: 14,
+                    width: 126,
+                    padding: 6,
+                    borderRadius: 12,
                     cursor: 'pointer',
                     background: active ? 'var(--surface-3)' : 'var(--surface-2)',
                     border: active ? '1.5px solid var(--coral)' : '1px solid var(--border)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 6
+                    gap: 4
                   }}
                 >
-                  <div style={{ position: 'relative', height: 74, borderRadius: 9, overflow: 'hidden', background: '#000' }}>
+                  <div style={{ position: 'relative', height: 58, borderRadius: 8, overflow: 'hidden', background: '#000' }}>
                     <img
                       src={clip.thumbnailUrl}
                       alt={clip.name}
@@ -140,20 +141,20 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     />
                     <span
                       className="badge"
-                      style={{ position: 'absolute', top: 5, left: 5, background: 'rgba(0,0,0,0.75)', color: '#fff' }}
+                      style={{ position: 'absolute', top: 4, left: 4, background: 'rgba(0,0,0,0.75)', color: '#fff', fontSize: 10 }}
                     >
                       #{idx + 1}
                     </span>
                     <span
                       className="badge"
-                      style={{ position: 'absolute', bottom: 5, right: 5, background: 'rgba(0,0,0,0.75)', color: '#fff' }}
+                      style={{ position: 'absolute', bottom: 4, right: 4, background: 'rgba(0,0,0,0.75)', color: '#fff', fontSize: 10 }}
                     >
                       {formatTime(effDur, true)}
                     </span>
                   </div>
                   <div
                     style={{
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: 600,
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
@@ -169,35 +170,29 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         )}
       </div>
 
-      {/* Selected Clip Inspector */}
+      {/* Selected Clip Trim, Speed & Green Screen */}
       {selectedClip && (
-        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <div style={{ minWidth: 0 }}>
-              <h4 style={{ fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <h4 style={{ fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {selectedClip.name}
               </h4>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                {selectedClip.width}×{selectedClip.height} · Source {formatTime(selectedClip.durationSec, true)} · Focus{' '}
-                {Math.round(selectedClip.focusX * 100)}%,{Math.round(selectedClip.focusY * 100)}%
+              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                {selectedClip.width}×{selectedClip.height} · Source {formatTime(selectedClip.durationSec, true)}
               </div>
-              {selectedClip.aiNote && (
-                <div style={{ fontSize: 12, color: 'var(--indigo)', marginTop: 3 }}>
-                  AI: {selectedClip.aiNote}
-                </div>
-              )}
             </div>
 
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 5 }}>
               <button
                 type="button"
                 className="btn btn-ghost"
                 disabled={clips.findIndex((c) => c.id === selectedClip.id) === 0}
                 onClick={() => onMoveClip(selectedClip.id, -1)}
                 aria-label="Move clip earlier"
-                style={{ padding: '8px 10px' }}
+                style={{ padding: '6px 9px', minHeight: 34 }}
               >
-                <ArrowLeft size={15} />
+                <ArrowLeft size={14} />
               </button>
               <button
                 type="button"
@@ -205,68 +200,56 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 disabled={clips.findIndex((c) => c.id === selectedClip.id) === clips.length - 1}
                 onClick={() => onMoveClip(selectedClip.id, 1)}
                 aria-label="Move clip later"
-                style={{ padding: '8px 10px' }}
+                style={{ padding: '6px 9px', minHeight: 34 }}
               >
-                <ArrowRight size={15} />
+                <ArrowRight size={14} />
               </button>
               <button
                 type="button"
                 className="btn btn-ghost"
                 onClick={() => onSplitClip(selectedClip.id)}
-                title="Cut clip in half / at playhead"
-                style={{ padding: '8px 10px' }}
+                title="Split clip"
+                style={{ padding: '6px 9px', minHeight: 34 }}
               >
-                <Scissors size={15} />
+                <Scissors size={14} />
               </button>
               <button
                 type="button"
                 className="btn btn-danger"
                 onClick={() => onRemoveClip(selectedClip.id)}
                 aria-label="Delete clip"
-                style={{ padding: '8px 10px' }}
+                style={{ padding: '6px 9px', minHeight: 34 }}
               >
-                <Trash2 size={15} />
+                <Trash2 size={14} />
               </button>
             </div>
           </div>
 
-          {/* Trim Start & End */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Trim Start</span>
-                <span className="font-mono">{formatTime(selectedClip.trimStart, true)}</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={Math.max(0.2, selectedClip.trimEnd - 0.4)}
-                step={0.05}
-                value={selectedClip.trimStart}
-                onChange={(e) => onUpdateClip(selectedClip.id, { trimStart: parseFloat(e.target.value) })}
-              />
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Trim End</span>
-                <span className="font-mono">{formatTime(selectedClip.trimEnd, true)}</span>
-              </div>
-              <input
-                type="range"
-                min={Math.min(selectedClip.durationSec, selectedClip.trimStart + 0.4)}
-                max={selectedClip.durationSec}
-                step={0.05}
-                value={selectedClip.trimEnd}
-                onChange={(e) => onUpdateClip(selectedClip.id, { trimEnd: parseFloat(e.target.value) })}
-              />
-            </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <StepperControl
+              label="Trim Start"
+              value={selectedClip.trimStart}
+              min={0}
+              max={Math.max(0.2, selectedClip.trimEnd - 0.4)}
+              step={0.25}
+              formatValue={(v) => formatTime(v, true)}
+              onChange={(v) => onUpdateClip(selectedClip.id, { trimStart: v })}
+            />
+            <StepperControl
+              label="Trim End"
+              value={selectedClip.trimEnd}
+              min={Math.min(selectedClip.durationSec, selectedClip.trimStart + 0.4)}
+              max={selectedClip.durationSec}
+              step={0.25}
+              formatValue={(v) => formatTime(v, true)}
+              onChange={(v) => onUpdateClip(selectedClip.id, { trimEnd: v })}
+            />
           </div>
 
           {/* Speed & Audio */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Speed:</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div className="wrap-row">
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Speed:</span>
               {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
                 <button
                   key={spd}
@@ -284,14 +267,50 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               className={`chip ${selectedClip.muted ? 'active' : ''}`}
               onClick={() => onUpdateClip(selectedClip.id, { muted: !selectedClip.muted })}
             >
-              {selectedClip.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              {selectedClip.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
               {selectedClip.muted ? 'Muted' : 'Audio On'}
             </button>
           </div>
+        </div>
+      )}
 
-          {/* Green Screen / Chroma Key */}
-          <div style={{ background: 'var(--surface-2)', borderRadius: 12, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+      {/* Transitions, Color Filters & Green Screen */}
+      {selectedClip && (
+        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Transition Pack</div>
+            <div className="wrap-row">
+              {TRANSITIONS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`chip indigo ${selectedClip.transitionIn === t.id ? 'active' : ''}`}
+                  onClick={() => onUpdateClip(selectedClip.id, { transitionIn: t.id })}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Color Grade Pack</div>
+            <div className="wrap-row">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`chip ${selectedClip.filter === f.id ? 'active' : ''}`}
+                  onClick={() => onUpdateClip(selectedClip.id, { filter: f.id })}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ background: 'var(--surface-2)', borderRadius: 11, padding: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--safe)' }}>
                 Green Screen / Chroma Key
               </span>
@@ -312,13 +331,13 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   })
                 }
               >
-                {selectedClip.chromaKey?.enabled ? 'Chroma Key On' : 'Off'}
+                {selectedClip.chromaKey?.enabled ? 'Chroma On' : 'Off'}
               </button>
             </div>
 
             {selectedClip.chromaKey?.enabled && (
               <>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <div className="wrap-row">
                   {(['green', 'blue', 'custom'] as const).map((k) => (
                     <button
                       key={k}
@@ -330,7 +349,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         })
                       }
                     >
-                      {k === 'green' ? 'Green Screen' : k === 'blue' ? 'Blue Screen' : 'Custom Hex'}
+                      {k === 'green' ? 'Green' : k === 'blue' ? 'Blue' : 'Custom'}
                     </button>
                   ))}
                   {selectedClip.chromaKey.keyColor === 'custom' && (
@@ -342,93 +361,40 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           chromaKey: { ...selectedClip.chromaKey, customHex: e.target.value }
                         })
                       }
-                      style={{ width: 34, height: 28, border: 'none', background: 'none' }}
+                      style={{ width: 32, height: 28, border: 'none', background: 'none' }}
                     />
                   )}
                 </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Key Tolerance ({Math.round(selectedClip.chromaKey.similarity * 100)}%)
-                    </div>
-                    <input
-                      type="range"
-                      min={0.1}
-                      max={0.65}
-                      step={0.02}
-                      value={selectedClip.chromaKey.similarity}
-                      onChange={(e) =>
-                        onUpdateClip(selectedClip.id, {
-                          chromaKey: {
-                            ...selectedClip.chromaKey,
-                            similarity: parseFloat(e.target.value)
-                          }
-                        })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Edge Feather ({Math.round(selectedClip.chromaKey.smoothness * 100)}%)
-                    </div>
-                    <input
-                      type="range"
-                      min={0.02}
-                      max={0.25}
-                      step={0.01}
-                      value={selectedClip.chromaKey.smoothness}
-                      onChange={(e) =>
-                        onUpdateClip(selectedClip.id, {
-                          chromaKey: {
-                            ...selectedClip.chromaKey,
-                            smoothness: parseFloat(e.target.value)
-                          }
-                        })
-                      }
-                    />
-                  </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <StepperControl
+                    label="Tolerance"
+                    value={selectedClip.chromaKey.similarity}
+                    min={0.1}
+                    max={0.65}
+                    step={0.04}
+                    formatValue={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(v) =>
+                      onUpdateClip(selectedClip.id, {
+                        chromaKey: { ...selectedClip.chromaKey, similarity: v }
+                      })
+                    }
+                  />
+                  <StepperControl
+                    label="Feather"
+                    value={selectedClip.chromaKey.smoothness}
+                    min={0.02}
+                    max={0.25}
+                    step={0.02}
+                    formatValue={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(v) =>
+                      onUpdateClip(selectedClip.id, {
+                        chromaKey: { ...selectedClip.chromaKey, smoothness: v }
+                      })
+                    }
+                  />
                 </div>
               </>
             )}
-          </div>
-
-          {/* Transition In */}
-          <div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
-              Transition Pack
-            </div>
-            <div className="scroll-row">
-              {TRANSITIONS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`chip indigo ${selectedClip.transitionIn === t.id ? 'active' : ''}`}
-                  onClick={() => onUpdateClip(selectedClip.id, { transitionIn: t.id })}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Color Filter */}
-          <div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
-              Color Grade Pack
-            </div>
-            <div className="scroll-row">
-              {FILTERS.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`chip ${selectedClip.filter === f.id ? 'active' : ''}`}
-                  onClick={() => onUpdateClip(selectedClip.id, { filter: f.id })}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
           </div>
         </div>
       )}

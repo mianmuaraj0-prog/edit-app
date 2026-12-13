@@ -4,7 +4,6 @@ import {
   Check,
   Copy,
   Download,
-  Film,
   Flame,
   ImagePlus,
   Languages,
@@ -137,7 +136,6 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   onMuteFlaggedAudio
 }) => {
   const [copiedMeta, setCopiedMeta] = useState(false);
-  const [copiedTitleIdx, setCopiedTitleIdx] = useState<number | null>(null);
 
   const handleCopyMeta = () => {
     if (!aiSummary) return;
@@ -152,65 +150,71 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   const activeTemplate = REEL_TEMPLATES.find((t) => t.id === selectedTemplateId) || REEL_TEMPLATES[0];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* AI Reel Director Card */}
+    <div className="tray-grid">
+      {/* Column 1: AI Auto Reel Generator */}
       <div
         className="panel-card"
         style={{
           display: 'flex',
           flexDirection: 'column',
-          gap: 12,
+          gap: 9,
           borderColor: 'rgba(255, 94, 58, 0.5)'
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Wand2 size={18} style={{ color: 'var(--coral)' }} />
-            <h3 style={{ fontSize: 16 }}>AI Reel Studio &amp; Topic Director</h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+            <Wand2 size={16} style={{ color: 'var(--coral)' }} />
+            <h3 style={{ fontSize: 15 }}>AI Auto-Edit &amp; Format</h3>
           </div>
           <span className="badge" style={{ color: 'var(--safe)', background: 'var(--safe-soft)' }}>
-            {quality.toUpperCase()} Ready
+            {quality.toUpperCase()}
           </span>
         </div>
 
-        {/* 8 Built-In Templates */}
+        <input
+          type="text"
+          className="input-field"
+          placeholder="Spoken topic hint (optional)..."
+          value={topicHint}
+          dir="auto"
+          onChange={(e) => onChangeTopicHint(e.target.value)}
+          style={{ minHeight: 36 }}
+        />
+
         <div>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>Reel Template</div>
-          <div className="scroll-row">
-            {REEL_TEMPLATES.map((tpl) => (
+          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>Platform &amp; Resolution</div>
+          <div className="wrap-row">
+            {(Object.keys(PLATFORM_SPECS) as TargetPlatform[]).map((pKey) => {
+              const spec = PLATFORM_SPECS[pKey];
+              return (
+                <button
+                  key={pKey}
+                  type="button"
+                  className={`chip ${platform === pKey ? 'active' : ''}`}
+                  onClick={() => onSelectPlatform(pKey)}
+                >
+                  {spec.shortLabel} ({spec.ratioLabel})
+                </button>
+              );
+            })}
+            {QUALITY_OPTIONS.map((q) => (
               <button
-                key={tpl.id}
+                key={q.id}
                 type="button"
-                className={`chip ${selectedTemplateId === tpl.id ? 'active' : ''}`}
-                onClick={() => onSelectTemplate(tpl.id)}
+                className={`chip indigo ${quality === q.id ? 'active' : ''}`}
+                onClick={() => onSelectQuality(q.id)}
               >
-                {tpl.label}
+                {q.label}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Spoken Topic Hint / Override */}
         <div>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
-            Spoken Topic (optional — AI also auto-detects from video &amp; filename)
+          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+            <Languages size={11} /> Headline &amp; Caption Language
           </div>
-          <input
-            type="text"
-            className="input-field"
-            placeholder="e.g. Patience in Islam, Budget 2026 News, Palestine Update..."
-            value={topicHint}
-            dir="auto"
-            onChange={(e) => onChangeTopicHint(e.target.value)}
-          />
-        </div>
-
-        {/* Language & Platform */}
-        <div>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
-            <Languages size={12} /> AI Headline &amp; Urdu Subtitle Language
-          </div>
-          <div className="scroll-row">
+          <div className="wrap-row">
             {LANGUAGE_OPTIONS.map((lang) => (
               <button
                 key={lang.id}
@@ -224,338 +228,63 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
           </div>
         </div>
 
-        <div className="scroll-row">
-          {(Object.keys(PLATFORM_SPECS) as TargetPlatform[]).map((pKey) => {
-            const spec = PLATFORM_SPECS[pKey];
-            return (
-              <button
-                key={pKey}
-                type="button"
-                className={`chip ${platform === pKey ? 'active' : ''}`}
-                onClick={() => onSelectPlatform(pKey)}
-              >
-                {spec.shortLabel} ({spec.ratioLabel})
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Style Modes */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))',
-            gap: 8
-          }}
-        >
-          {STYLE_MODES.map((mode) => {
-            const active = styleMode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                onClick={() => onSelectStyleMode(mode.id)}
-                style={{
-                  textAlign: 'left',
-                  padding: '9px 11px',
-                  borderRadius: 13,
-                  background: active ? 'var(--surface-3)' : 'var(--surface-2)',
-                  border: active ? `1.5px solid ${mode.accent}` : '1px solid var(--border)',
-                  color: 'var(--text)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 3
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-                  <span style={{ fontWeight: 700, fontSize: 12, color: active ? mode.accent : 'var(--text)' }}>
-                    {mode.label}
-                  </span>
-                  <span className="badge" style={{ fontSize: 10 }}>
-                    {mode.badge}
-                  </span>
-                </div>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.25 }}>
-                  {mode.tagline}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Export Resolution (HD / Full HD / 4K) + Visual Auto-Place */}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {QUALITY_OPTIONS.map((q) => (
-            <button
-              key={q.id}
-              type="button"
-              className={`chip indigo ${quality === q.id ? 'active' : ''}`}
-              onClick={() => onSelectQuality(q.id)}
-            >
-              {q.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`chip ${cropToFill ? 'active' : ''}`}
-            onClick={onToggleCropToFill}
-          >
-            {cropToFill ? 'AI Speaker Crop' : 'Fit Frame'}
-          </button>
-          <button
-            type="button"
-            className={`chip ${autoPlaceVisuals ? 'active' : ''}`}
-            onClick={onToggleAutoPlaceVisuals}
-          >
-            {autoPlaceVisuals ? 'Auto-Place Topic Visuals' : 'Manual B-Roll'}
-          </button>
-        </div>
-
-        {/* Master 1-Click Auto Edit */}
         <button
           type="button"
           className="btn btn-primary"
           disabled={clipCount === 0 || isAutoEditing}
           onClick={onRunMasterAutoEdit}
-          style={{ minHeight: 48, fontSize: 14 }}
+          style={{ minHeight: 42, fontSize: 13 }}
         >
-          <Sparkles size={18} />
+          <Sparkles size={16} />
           {isAutoEditing
-            ? 'Detecting Topic, Placing B-Roll & Captions...'
+            ? 'AI Editing Reel, Captions & Visuals...'
             : clipCount === 0
             ? 'Upload Video First to Auto Edit'
             : `Auto Edit ${activeTemplate.label} Reel`}
         </button>
       </div>
 
-      {/* Multi-Version Reel Switcher */}
-      {reelVersions.length > 0 && (
-        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Layers size={17} style={{ color: 'var(--indigo)' }} />
-            <h3 style={{ fontSize: 16 }}>Generated Reel Versions ({reelVersions.length})</h3>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8 }}>
-            {reelVersions.map((ver) => {
-              const active = ver.id === activeVersionId;
-              return (
-                <button
-                  key={ver.id}
-                  type="button"
-                  onClick={() => onSelectReelVersion(ver.id)}
-                  style={{
-                    textAlign: 'left',
-                    padding: '10px 12px',
-                    borderRadius: 12,
-                    cursor: 'pointer',
-                    background: active ? 'var(--indigo-soft)' : 'var(--surface-2)',
-                    border: active ? '1.5px solid var(--indigo)' : '1px solid var(--border)',
-                    color: 'var(--text)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4
-                  }}
-                >
-                  <div style={{ fontWeight: 700, fontSize: 13 }}>{ver.name}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{ver.subtitle}</div>
-                  <span className="badge" style={{ alignSelf: 'flex-start', marginTop: 2 }}>
-                    {formatTime(ver.estimatedDurationSec, true)} · {ver.clips.length} cuts
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* Column 2: Style, Templates & AI Enhancements */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+        <h3 style={{ fontSize: 15 }}>Template, Style &amp; AI Enhancements</h3>
 
-      {/* AI Topic Detection, Supporting Visual Finder, Thumbnail & Headlines */}
-      {aiSummary && (
-        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <div>
-              <h3 style={{ fontSize: 16 }}>AI Topic, Supporting Visuals &amp; Thumbnail</h3>
-              <div style={{ fontSize: 12, color: 'var(--cyan)', marginTop: 2 }}>
-                Detected Topic: <strong>{aiSummary.detectedTopic}</strong>
-              </div>
-            </div>
-            <span className="badge">{aiSummary.analyzedWithGemini ? 'Gemini AI' : 'On-Device AI'}</span>
-          </div>
-
-          {/* Supporting Topic Visuals & B-Roll Suggestions */}
-          {aiSummary.suggestedVisuals.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <ImagePlus size={14} style={{ color: 'var(--safe)' }} />
-                Relevant Supporting Visuals (Click to Add on Timeline)
-              </div>
-              <div className="scroll-row">
-                {aiSummary.suggestedVisuals.map((sv) => (
-                  <div
-                    key={sv.id}
-                    style={{
-                      minWidth: 165,
-                      maxWidth: 175,
-                      background: 'var(--surface-2)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 12,
-                      padding: 8,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6
-                    }}
-                  >
-                    <img
-                      src={sv.url}
-                      alt={sv.title}
-                      style={{
-                        width: '100%',
-                        height: 82,
-                        objectFit: 'cover',
-                        borderRadius: 8,
-                        background: '#000'
-                      }}
-                    />
-                    <div style={{ fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {sv.title}
-                    </div>
-                    <div className="font-mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                      {sv.sourceLabel} · {sv.suggestedStartSec}s
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => onPlaceSuggestedVisual(sv)}
-                      style={{ minHeight: 32, padding: '4px 8px', fontSize: 11 }}
-                    >
-                      Place on Timeline
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {aiSummary.thumbnailDataUrl && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <img
-                src={aiSummary.thumbnailDataUrl}
-                alt="Auto generated video thumbnail"
-                style={{
-                  width: '100%',
-                  borderRadius: 12,
-                  border: '1px solid var(--border)',
-                  aspectRatio: '16 / 9',
-                  objectFit: 'cover'
-                }}
-              />
-              <a
-                href={aiSummary.thumbnailDataUrl}
-                download="clipcraft_thumbnail.jpg"
-                className="btn btn-ghost"
-                style={{ textDecoration: 'none', minHeight: 38 }}
-              >
-                <Download size={15} />
-                Download Thumbnail ({aiSummary.thumbnailText})
-              </a>
-            </div>
-          )}
-
-          <div style={{ background: 'var(--surface-2)', borderRadius: 12, padding: 10 }}>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Auto Urdu Headline</div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#fde68a' }} dir="rtl">
-              {aiSummary.urduHeadline}
-            </div>
-          </div>
-
-          {aiSummary.clickbaitTitles.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
-                Clickbait Title Suggestions
-              </div>
-              {aiSummary.clickbaitTitles.map((ct, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 8,
-                    background: 'var(--surface-2)',
-                    padding: '7px 10px',
-                    borderRadius: 10
-                  }}
-                >
-                  <span style={{ fontSize: 12 }} dir="auto">
-                    {ct}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(ct);
-                      setCopiedTitleIdx(idx);
-                      setTimeout(() => setCopiedTitleIdx(null), 1500);
-                    }}
-                    style={{ minHeight: 30, padding: '3px 8px', fontSize: 11 }}
-                  >
-                    {copiedTitleIdx === idx ? <Check size={13} /> : <Copy size={13} />}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div style={{ background: 'var(--surface-2)', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--coral)' }}>{aiSummary.title}</div>
-            <div style={{ fontSize: 12, color: 'var(--safe)' }}>{aiSummary.pacingSummary}</div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{aiSummary.description}</div>
-            <div style={{ fontSize: 12, color: 'var(--indigo)' }}>{aiSummary.hashtags.join(' ')}</div>
-
+        <div className="wrap-row">
+          {REEL_TEMPLATES.map((tpl) => (
             <button
+              key={tpl.id}
               type="button"
-              className="btn btn-ghost"
-              onClick={handleCopyMeta}
-              style={{ alignSelf: 'flex-start', minHeight: 36, padding: '5px 12px', marginTop: 4 }}
+              className={`chip ${selectedTemplateId === tpl.id ? 'active' : ''}`}
+              onClick={() => onSelectTemplate(tpl.id)}
             >
-              {copiedMeta ? <Check size={14} /> : <Copy size={14} />}
-              {copiedMeta ? 'Copied!' : 'Copy Title, Urdu Headline & Hashtags'}
+              {tpl.label}
             </button>
-          </div>
-
-          {aiSummary.scenesDetected.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Film size={14} style={{ color: 'var(--cyan)' }} />
-                Auto Scene Detection ({aiSummary.scenesDetected.length} scenes)
-              </div>
-              <div className="scroll-row">
-                {aiSummary.scenesDetected.map((sc) => (
-                  <span key={sc.id} className="badge" style={{ padding: '5px 9px' }}>
-                    {formatTime(sc.timeSec, true)} · {sc.description}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+          ))}
         </div>
-      )}
 
-      {/* AI Enhancements & Effects */}
-      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <h3 style={{ fontSize: 16 }}>AI Reel Optimization &amp; Effects</h3>
+        <div className="wrap-row">
+          {STYLE_MODES.map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              className={`chip indigo ${styleMode === mode.id ? 'active' : ''}`}
+              onClick={() => onSelectStyleMode(mode.id)}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div className="wrap-row">
           {(
             [
-              { key: 'autoCutSilence', label: 'Auto Cut Silence' },
-              { key: 'autoColorGrade', label: 'AI Color Correction' },
-              { key: 'autoAudioCleanup', label: 'AI Voice & Noise Cleanup' },
-              { key: 'autoFaceFocus', label: 'AI Speaker Position' },
+              { key: 'autoCutSilence', label: 'Cut Silence' },
+              { key: 'autoColorGrade', label: 'AI Color' },
+              { key: 'autoAudioCleanup', label: 'Voice Boost' },
+              { key: 'autoFaceFocus', label: 'Speaker Focus' },
               { key: 'motionBlur', label: 'Motion Blur' },
-              { key: 'shakeEffect', label: 'Camera Shake' },
+              { key: 'shakeEffect', label: 'Shake' },
               { key: 'flashEffect', label: 'Flash Cut' },
-              { key: 'viralProgressBar', label: 'Viral Progress Bar' }
+              { key: 'viralProgressBar', label: 'Progress Bar' }
             ] as const
           ).map((item) => (
             <button
@@ -567,155 +296,179 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
               {item.label}
             </button>
           ))}
-        </div>
-
-        <div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>AI Auto Zoom Effect</div>
-          <div className="scroll-row">
-            {ZOOM_OPTIONS.map((z) => (
-              <button
-                key={z.id}
-                type="button"
-                className={`chip indigo ${enhancements.zoomEffect === z.id ? 'active' : ''}`}
-                onClick={() => onUpdateEnhancements({ zoomEffect: z.id })}
-              >
-                {z.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>Particle Effects</div>
-          <div className="scroll-row">
-            {PARTICLE_OPTIONS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`chip indigo ${enhancements.particles === p.id ? 'active' : ''}`}
-                onClick={() => onUpdateEnhancements({ particles: p.id })}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* AI Highlight Detection */}
-      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Activity size={17} style={{ color: 'var(--cyan)' }} />
-            <h3 style={{ fontSize: 16 }}>AI Highlight Detection</h3>
-          </div>
           <button
             type="button"
-            className="btn btn-ghost"
-            disabled={clipCount === 0 || isScanningHighlights}
-            onClick={onRunHighlightDetection}
-            style={{ minHeight: 36, padding: '6px 12px' }}
+            className={`chip ${cropToFill ? 'active' : ''}`}
+            onClick={onToggleCropToFill}
           >
-            <Flame size={15} style={{ color: 'var(--coral)' }} />
-            {isScanningHighlights ? 'Scanning...' : 'Scan Peaks'}
+            {cropToFill ? 'Crop Fill' : 'Fit Video'}
+          </button>
+          <button
+            type="button"
+            className={`chip ${autoPlaceVisuals ? 'active' : ''}`}
+            onClick={onToggleAutoPlaceVisuals}
+          >
+            {autoPlaceVisuals ? 'Auto Visuals On' : 'Manual Visuals'}
           </button>
         </div>
 
-        {highlights.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-            Scans motion deltas &amp; audio spikes to locate your highest-retention speech moments.
-          </p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {highlights.map((h) => (
-              <div
-                key={h.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 10,
-                  background: 'var(--surface-2)',
-                  padding: '9px 12px',
-                  borderRadius: 12
-                }}
+        <div className="wrap-row">
+          {ZOOM_OPTIONS.map((z) => (
+            <button
+              key={z.id}
+              type="button"
+              className={`chip indigo ${enhancements.zoomEffect === z.id ? 'active' : ''}`}
+              onClick={() => onUpdateEnhancements({ zoomEffect: z.id })}
+            >
+              {z.label}
+            </button>
+          ))}
+          {PARTICLE_OPTIONS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`chip ${enhancements.particles === p.id ? 'active' : ''}`}
+              onClick={() => onUpdateEnhancements({ particles: p.id })}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Column 3: Versions, Topic Visuals, Highlights & Copyright */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <h3 style={{ fontSize: 15 }}>Highlights, Visuals &amp; Copyright</h3>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={clipCount === 0 || isScanningHighlights}
+              onClick={onRunHighlightDetection}
+              style={{ minHeight: 32, padding: '4px 9px', fontSize: 11 }}
+            >
+              <Flame size={13} style={{ color: 'var(--coral)' }} />
+              {isScanningHighlights ? 'Scanning...' : 'Highlights'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={clipCount === 0 || isCheckingCopyright}
+              onClick={onRunCopyrightCheck}
+              style={{ minHeight: 32, padding: '4px 9px', fontSize: 11 }}
+            >
+              <ShieldCheck size={13} style={{ color: 'var(--safe)' }} />
+              {isCheckingCopyright ? 'Checking...' : 'Copyright'}
+            </button>
+          </div>
+        </div>
+
+        {reelVersions.length > 0 && (
+          <div className="wrap-row">
+            <Layers size={13} style={{ color: 'var(--indigo)' }} />
+            {reelVersions.map((ver) => (
+              <button
+                key={ver.id}
+                type="button"
+                className={`chip indigo ${ver.id === activeVersionId ? 'active' : ''}`}
+                onClick={() => onSelectReelVersion(ver.id)}
               >
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span className="badge" style={{ color: 'var(--coral)', background: 'var(--coral-soft)' }}>
-                      {h.score}% Peak
-                    </span>
-                    <span style={{ fontSize: 13, fontWeight: 600 }}>{h.label}</span>
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                    {h.clipName} ({formatTime(h.startSec, true)} – {formatTime(h.endSec, true)}) · {h.reason}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => onTrimToHighlight(h)}
-                  style={{ minHeight: 34, padding: '5px 10px', fontSize: 12, whiteSpace: 'nowrap' }}
-                >
-                  Apply Cut
-                </button>
-              </div>
+                {ver.name} ({formatTime(ver.estimatedDurationSec, true)})
+              </button>
             ))}
           </div>
         )}
-      </div>
 
-      {/* Copyright Shield */}
-      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ShieldCheck size={17} style={{ color: 'var(--safe)' }} />
-            <h3 style={{ fontSize: 16 }}>Copyright Pre-Check</h3>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={clipCount === 0 || isCheckingCopyright}
-            onClick={onRunCopyrightCheck}
-            style={{ minHeight: 36, padding: '6px 12px' }}
-          >
-            {isCheckingCopyright ? 'Checking...' : 'Check Copyright'}
-          </button>
-        </div>
+        {aiSummary && (
+          <div style={{ background: 'var(--surface-2)', borderRadius: 10, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--cyan)' }}>
+                Topic: {aiSummary.detectedTopic}
+              </span>
+              <div style={{ display: 'flex', gap: 5 }}>
+                {aiSummary.thumbnailDataUrl && (
+                  <a
+                    href={aiSummary.thumbnailDataUrl}
+                    download="clipcraft_thumbnail.jpg"
+                    className="chip"
+                    style={{ textDecoration: 'none', minHeight: 28 }}
+                  >
+                    <Download size={12} /> Thumbnail
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={handleCopyMeta}
+                  style={{ minHeight: 28 }}
+                >
+                  {copiedMeta ? <Check size={12} /> : <Copy size={12} />}
+                  {copiedMeta ? 'Copied' : 'Copy SEO'}
+                </button>
+              </div>
+            </div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#fde68a' }} dir="rtl">
+              {aiSummary.urduHeadline}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              {aiSummary.hashtags.join(' ')}
+            </div>
 
-        {copyrightReport ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span className={`badge ${copyrightReport.overallLevel}`}>
-                {copyrightReport.overallLevel === 'safe'
-                  ? 'Safe'
-                  : copyrightReport.overallLevel === 'caution'
-                  ? 'Caution'
-                  : 'High Risk'}{' '}
-                · {copyrightReport.score}/100
-              </span>
-              <span className="badge">
-                {copyrightReport.analyzedWithGemini ? 'Gemini Multimodal' : 'Audio/Meta Scan'}
-              </span>
-            </div>
-            <div style={{ fontSize: 13 }}>{copyrightReport.summary}</div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              <strong>Audio:</strong> {copyrightReport.audioRiskNote}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              <strong>Visual:</strong> {copyrightReport.visualRiskNote}
-            </div>
-            {copyrightReport.findings.some((f) => f.shouldMuteAudio) && (
-              <button type="button" className="btn btn-danger" onClick={onMuteFlaggedAudio}>
-                <VolumeX size={15} />
-                Mute Flagged Clip Audio
-              </button>
+            {aiSummary.suggestedVisuals.length > 0 && (
+              <div className="wrap-row" style={{ marginTop: 2 }}>
+                {aiSummary.suggestedVisuals.map((sv) => (
+                  <button
+                    key={sv.id}
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => onPlaceSuggestedVisual(sv)}
+                    style={{ minHeight: 30, padding: '4px 9px', fontSize: 11 }}
+                  >
+                    <ImagePlus size={12} style={{ color: 'var(--safe)' }} />
+                    + {sv.title}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
-        ) : (
-          <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-            Inspects audio tracks &amp; visual clips for commercial song or watermark risks before publishing.
-          </p>
+        )}
+
+        {highlights.length > 0 && (
+          <div className="wrap-row">
+            <Activity size={13} style={{ color: 'var(--coral)' }} />
+            {highlights.slice(0, 3).map((h) => (
+              <button
+                key={h.id}
+                type="button"
+                className="chip"
+                onClick={() => onTrimToHighlight(h)}
+              >
+                {h.score}% Peak ({formatTime(h.startSec, true)}) · Cut
+              </button>
+            ))}
+          </div>
+        )}
+
+        {copyrightReport && (
+          <div style={{ background: 'var(--surface-2)', borderRadius: 10, padding: 8, display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className={`badge ${copyrightReport.overallLevel}`}>
+                {copyrightReport.overallLevel.toUpperCase()} · {copyrightReport.score}/100
+              </span>
+              {copyrightReport.findings.some((f) => f.shouldMuteAudio) && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={onMuteFlaggedAudio}
+                  style={{ minHeight: 28, padding: '3px 8px', fontSize: 11 }}
+                >
+                  <VolumeX size={12} /> Mute Flagged Audio
+                </button>
+              )}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{copyrightReport.summary}</div>
+          </div>
         )}
       </div>
     </div>

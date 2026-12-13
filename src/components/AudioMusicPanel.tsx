@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { AudioWaveform, Music, Pause, Play, Plus, Trash2, Upload, Volume2, Zap } from 'lucide-react';
+import { AudioWaveform, Music, Pause, Play, Plus, Trash2, Upload, Zap } from 'lucide-react';
 import {
   BUILTIN_MUSIC_PRESETS,
   BuiltinMusicPreset,
@@ -9,6 +9,7 @@ import {
 } from '../engine/audioEngine';
 import { MusicTrack, SfxEvent, SfxType } from '../types/editor';
 import { formatTime } from '../utils/formatters';
+import { StepperControl } from './StepperControl';
 
 interface AudioMusicPanelProps {
   music: MusicTrack | null;
@@ -110,7 +111,7 @@ export const AudioMusicPanel: React.FC<AudioMusicPanelProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div className="tray-grid">
       <audio ref={previewAudioRef} style={{ display: 'none' }} />
       <input
         ref={audioInputRef}
@@ -123,33 +124,99 @@ export const AudioMusicPanel: React.FC<AudioMusicPanelProps> = ({
         }}
       />
 
-      {/* AI Audio Cleanup & Voice Enhancement */}
-      <div className="panel-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <AudioWaveform size={18} style={{ color: 'var(--safe)' }} />
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 700 }}>AI Voice Boost &amp; Noise Cleanup</div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              85Hz rumble cut + 2.8kHz voice clarity + loudness leveling on export
+      {/* Active Music Track & Voice Cleanup */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <AudioWaveform size={16} style={{ color: 'var(--safe)' }} />
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700 }}>AI Voice Boost &amp; Noise Cleanup</div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>85Hz rumble cut + voice clarity</div>
             </div>
           </div>
+          <button
+            type="button"
+            className={`chip ${autoAudioCleanup ? 'active' : ''}`}
+            onClick={onToggleAudioCleanup}
+          >
+            {autoAudioCleanup ? 'On' : 'Off'}
+          </button>
         </div>
-        <button
-          type="button"
-          className={`chip ${autoAudioCleanup ? 'active' : ''}`}
-          onClick={onToggleAudioCleanup}
-        >
-          {autoAudioCleanup ? 'Enabled' : 'Off'}
-        </button>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Music size={16} style={{ color: 'var(--coral)' }} />
+            <h3 style={{ fontSize: 15 }}>Background Music / Nasheed</h3>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => audioInputRef.current?.click()}
+            style={{ minHeight: 36, padding: '6px 12px' }}
+          >
+            <Upload size={14} /> Upload Audio
+          </button>
+        </div>
+
+        {music ? (
+          <div
+            style={{
+              background: 'var(--surface-2)',
+              borderRadius: 12,
+              padding: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              border: '1px solid var(--coral)'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{music.name}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  {music.sourceType === 'builtin' ? 'Royalty-Free Studio' : 'Uploaded'} · {formatTime(music.durationSec)}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => onSetMusic(null)}
+                style={{ padding: '5px 9px', minHeight: 32 }}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+
+            <StepperControl
+              label="Music Volume"
+              value={music.volume}
+              min={0}
+              max={1}
+              step={0.05}
+              formatValue={(v) => `${Math.round(v * 100)}%`}
+              presets={[
+                { label: '15%', value: 0.15 },
+                { label: '30%', value: 0.3 },
+                { label: '50%', value: 0.5 },
+                { label: '80%', value: 0.8 }
+              ]}
+              onChange={(v) => onUpdateMusic({ volume: v })}
+            />
+          </div>
+        ) : (
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            Select a built-in nasheed/music track or upload your own MP3/WAV.
+          </div>
+        )}
       </div>
 
-      {/* Sound Effects Library */}
+      {/* Sound Effects */}
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Zap size={17} style={{ color: 'var(--amber)' }} />
-          <h3 style={{ fontSize: 16 }}>Sound Effects Library (At {formatTime(playheadSec, true)})</h3>
+          <Zap size={16} style={{ color: 'var(--amber)' }} />
+          <h3 style={{ fontSize: 15 }}>SFX Library (At {formatTime(playheadSec, true)})</h3>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(135px, 1fr))', gap: 6 }}>
           {SFX_LIST.map((item) => (
             <div
               key={item.type}
@@ -157,11 +224,11 @@ export const AudioMusicPanel: React.FC<AudioMusicPanelProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 6,
+                gap: 4,
                 background: 'var(--surface-2)',
                 border: '1px solid var(--border)',
-                borderRadius: 12,
-                padding: '6px 8px'
+                borderRadius: 10,
+                padding: '5px 8px'
               }}
             >
               <button
@@ -176,11 +243,10 @@ export const AudioMusicPanel: React.FC<AudioMusicPanelProps> = ({
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 5
+                  gap: 4
                 }}
-                title={`Preview ${item.label}`}
               >
-                <Play size={13} style={{ color: 'var(--amber)' }} />
+                <Play size={12} style={{ color: 'var(--amber)' }} />
                 {item.label}
               </button>
               <button
@@ -196,22 +262,22 @@ export const AudioMusicPanel: React.FC<AudioMusicPanelProps> = ({
                     volume: 0.45
                   });
                 }}
-                style={{ minHeight: 30, padding: '3px 7px' }}
-                aria-label={`Add ${item.label} at playhead`}
+                style={{ minHeight: 28, padding: '2px 6px' }}
+                aria-label={`Add ${item.label}`}
               >
-                <Plus size={14} />
+                <Plus size={13} />
               </button>
             </div>
           ))}
         </div>
 
         {sfxEvents.length > 0 && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+          <div className="wrap-row">
             {sfxEvents.map((ev) => (
               <span
                 key={ev.id}
                 className="badge"
-                style={{ gap: 6, padding: '5px 9px', background: 'var(--surface-3)', color: 'var(--text)' }}
+                style={{ gap: 5, padding: '4px 8px', background: 'var(--surface-3)', color: 'var(--text)' }}
               >
                 {ev.label} @ {formatTime(ev.atSec, true)}
                 <button
@@ -228,82 +294,10 @@ export const AudioMusicPanel: React.FC<AudioMusicPanelProps> = ({
         )}
       </div>
 
-      {/* Active Music Track */}
-      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Music size={17} style={{ color: 'var(--coral)' }} />
-            <h3 style={{ fontSize: 16 }}>Background Music &amp; Nasheeds</h3>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => audioInputRef.current?.click()}
-          >
-            <Upload size={15} />
-            Upload Audio
-          </button>
-        </div>
-
-        {music ? (
-          <div
-            style={{
-              background: 'var(--surface-2)',
-              borderRadius: 14,
-              padding: 12,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-              border: '1px solid var(--coral)'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>{music.name}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  {music.sourceType === 'builtin' ? 'Royalty-Free Studio Synth' : 'Uploaded Audio'} ·{' '}
-                  {formatTime(music.durationSec)}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => onSetMusic(null)}
-                style={{ padding: '6px 10px', minHeight: 36 }}
-              >
-                <Trash2 size={15} />
-                Remove
-              </button>
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                <span style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Volume2 size={13} /> Music Volume
-                </span>
-                <span className="font-mono">{Math.round(music.volume * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={music.volume}
-                onChange={(e) => onUpdateMusic({ volume: parseFloat(e.target.value) })}
-              />
-            </div>
-          </div>
-        ) : (
-          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-            No music added yet. Auto Edit picks a track automatically, or select a royalty-free track below.
-          </div>
-        )}
-      </div>
-
-      {/* Royalty-Free Studio Tracks */}
-      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <h4 style={{ fontSize: 15 }}>Mode-Matched Royalty-Free Library (Safe for Reels &amp; YouTube)</h4>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {/* Royalty-Free Library */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <h4 style={{ fontSize: 14 }}>Royalty-Free Nasheeds &amp; Background Library</h4>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {BUILTIN_MUSIC_PRESETS.map((preset) => {
             const isSelected = music?.presetId === preset.id;
             const isAuditioning = auditioningId === preset.id;
@@ -314,26 +308,26 @@ export const AudioMusicPanel: React.FC<AudioMusicPanelProps> = ({
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: 10,
-                  padding: '10px 12px',
-                  borderRadius: 12,
+                  gap: 8,
+                  padding: '7px 10px',
+                  borderRadius: 10,
                   background: 'var(--surface-2)',
                   border: isSelected ? '1px solid var(--coral)' : '1px solid var(--border)'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                   <button
                     type="button"
                     className="btn btn-ghost"
                     onClick={() => toggleAudition(preset)}
-                    style={{ padding: '6px 9px', minHeight: 38 }}
+                    style={{ padding: '5px 8px', minHeight: 34 }}
                     aria-label={`Preview ${preset.name}`}
                   >
-                    {isAuditioning ? <Pause size={15} /> : <Play size={15} />}
+                    {isAuditioning ? <Pause size={13} /> : <Play size={13} />}
                   </button>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>{preset.name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: 12, fontWeight: 600 }}>{preset.name}</div>
+                    <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                       {preset.bpm} BPM · {preset.vibe}
                     </div>
                   </div>
@@ -342,7 +336,7 @@ export const AudioMusicPanel: React.FC<AudioMusicPanelProps> = ({
                   type="button"
                   className={isSelected ? 'btn btn-secondary' : 'btn btn-ghost'}
                   onClick={() => handleSelectBuiltin(preset)}
-                  style={{ minHeight: 36, padding: '6px 12px' }}
+                  style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
                 >
                   {isSelected ? 'Active' : 'Use'}
                 </button>

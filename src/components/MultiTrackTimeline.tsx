@@ -26,7 +26,7 @@ interface MultiTrackTimelineProps {
   selectedClipId: string | null;
   onSeek: (sec: number) => void;
   onSelectClip: (id: string) => void;
-  onJumpTab: (tab: 'clips' | 'text' | 'music') => void;
+  onJumpTab: (tab: 'clips' | 'overlays' | 'text' | 'captions' | 'music') => void;
 }
 
 export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
@@ -69,11 +69,11 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
   });
 
   return (
-    <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 8, height: '100%' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <Layers size={15} style={{ color: 'var(--cyan)' }} />
-          <span style={{ fontSize: 13, fontWeight: 700 }}>Multi-Track Timeline</span>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>Multi-Track Timeline (Tap track to jump)</span>
         </div>
         <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
           {formatTime(playheadSec, true)} / {formatTime(totalDurationSec, true)}
@@ -87,13 +87,15 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
           position: 'relative',
           display: 'flex',
           flexDirection: 'column',
-          gap: 5,
+          gap: 6,
           background: '#090b10',
           border: '1px solid var(--border)',
           borderRadius: 12,
-          padding: 8,
+          padding: 9,
           cursor: 'pointer',
-          overflow: 'hidden'
+          overflow: 'hidden',
+          flex: 1,
+          justifyContent: 'center'
         }}
       >
         {/* Playhead Needle */}
@@ -119,14 +121,14 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
               onJumpTab('clips');
             }}
             style={{
-              width: 44,
+              width: 52,
               fontSize: 10,
               fontWeight: 700,
               color: '#ff8a6b',
               background: 'var(--surface-2)',
               border: '1px solid var(--border)',
               borderRadius: 6,
-              padding: '4px 2px',
+              padding: '5px 2px',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
@@ -137,7 +139,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
           >
             <Film size={10} /> V1
           </button>
-          <div style={{ position: 'relative', flex: 1, height: 26, background: 'var(--surface)', borderRadius: 6, overflow: 'hidden' }}>
+          <div style={{ position: 'relative', flex: 1, height: 30, background: 'var(--surface)', borderRadius: 6, overflow: 'hidden' }}>
             {clipSegments.map((seg, i) => {
               const stylePos = pctSpan(seg.startSec, seg.endSec);
               const isSelected = seg.clip.id === selectedClipId;
@@ -181,24 +183,24 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onJumpTab('text');
+              onJumpTab('overlays');
             }}
             style={{
-              width: 44,
+              width: 52,
               fontSize: 10,
               fontWeight: 700,
               color: 'var(--cyan)',
               background: 'var(--surface-2)',
               border: '1px solid var(--border)',
               borderRadius: 6,
-              padding: '4px 2px',
+              padding: '5px 2px',
               cursor: 'pointer'
             }}
             title="Video Overlays & PNG B-Roll"
           >
             V2/PNG
           </button>
-          <div style={{ position: 'relative', flex: 1, height: 22, background: 'var(--surface)', borderRadius: 6, overflow: 'hidden' }}>
+          <div style={{ position: 'relative', flex: 1, height: 24, background: 'var(--surface)', borderRadius: 6, overflow: 'hidden' }}>
             {videoOverlays.map((v) => (
               <div
                 key={v.id}
@@ -256,14 +258,14 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
               onJumpTab('text');
             }}
             style={{
-              width: 44,
+              width: 52,
               fontSize: 10,
               fontWeight: 700,
               color: 'var(--amber)',
               background: 'var(--surface-2)',
               border: '1px solid var(--border)',
               borderRadius: 6,
-              padding: '4px 2px',
+              padding: '5px 2px',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
@@ -274,7 +276,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
           >
             <Sparkles size={10} /> FX
           </button>
-          <div style={{ position: 'relative', flex: 1, height: 22, background: 'var(--surface)', borderRadius: 6, overflow: 'hidden' }}>
+          <div style={{ position: 'relative', flex: 1, height: 24, background: 'var(--surface)', borderRadius: 6, overflow: 'hidden' }}>
             {overlays.map((ov) => (
               <div
                 key={ov.id}
@@ -328,17 +330,17 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onJumpTab('text');
+              onJumpTab('captions');
             }}
             style={{
-              width: 44,
+              width: 52,
               fontSize: 10,
               fontWeight: 700,
               color: '#c7d2fe',
               background: 'var(--surface-2)',
               border: '1px solid var(--border)',
               borderRadius: 6,
-              padding: '4px 2px',
+              padding: '5px 2px',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',

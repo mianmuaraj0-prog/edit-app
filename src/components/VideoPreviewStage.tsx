@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Move, Pause, Play, Scissors, SkipBack, Volume2, VolumeX } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Move,
+  Pause,
+  Play,
+  Scissors,
+  SkipBack,
+  Volume2,
+  VolumeX
+} from 'lucide-react';
 import { playSfxNow } from '../engine/audioEngine';
 import {
   drawEnhancedFrame,
@@ -541,10 +551,21 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       ? `${spec.widthFhd}×${spec.heightFhd}`
       : `${spec.widthHd}×${spec.heightHd}`;
 
+  const progressPct = totalDuration > 0 ? Math.min(100, Math.max(0, (playheadSec / totalDuration) * 100)) : 0;
+
   return (
-    <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+    <div
+      className="panel-card"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+        height: '100%',
+        justifyContent: 'space-between'
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 5 }}>
+        <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
           <span className="badge" style={{ color: '#ff8a6b', background: 'var(--coral-soft)' }}>
             {spec.shortLabel} · {spec.ratioLabel}
           </span>
@@ -558,7 +579,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
           )}
           <span className="badge">{resLabel}</span>
         </div>
-        <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+        <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
           {formatTime(playheadSec, true)} / {formatTime(totalDuration, true)}
         </span>
       </div>
@@ -567,22 +588,25 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       <div
         style={{
           background: '#06070a',
-          borderRadius: 14,
-          padding: 10,
+          borderRadius: 12,
+          padding: 8,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: 6
+          justifyContent: 'center',
+          gap: 4,
+          flex: 1,
+          minHeight: 0
         }}
       >
         <div
           style={{
             position: 'relative',
             aspectRatio: `${spec.aspectRatio}`,
-            maxHeight: platform === 'youtube' ? 250 : 350,
+            maxHeight: platform === 'youtube' ? 200 : 265,
             maxWidth: '100%',
             width: platform === 'youtube' ? '100%' : 'auto',
-            height: platform === 'youtube' ? 'auto' : 330,
+            height: platform === 'youtube' ? 'auto' : 255,
             borderRadius: 10,
             overflow: 'hidden',
             background: '#000',
@@ -615,16 +639,16 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
           stickers.length > 0 ||
           frame.logoArea.enabled ||
           frame.watermark.enabled) && (
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-            <Move size={12} style={{ color: 'var(--cyan)' }} />
-            Drag text, video overlays, PNGs, logo, stickers, or watermark directly on canvas
+          <div style={{ fontSize: 10, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <Move size={11} style={{ color: 'var(--cyan)' }} />
+            Drag overlays, logo, stickers, or watermark on preview
           </div>
         )}
       </div>
 
       {/* Energy / Highlight Strip */}
       {energyCurve.length > 0 && totalDuration > 0 && (
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 24, padding: '2px 4px', background: 'var(--surface-2)', borderRadius: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 18, padding: '2px 4px', background: 'var(--surface-2)', borderRadius: 7 }}>
           {energyCurve.map((pt, idx) => (
             <button
               key={idx}
@@ -635,7 +659,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
                 flex: 1,
                 height: `${Math.max(18, pt.combinedScore)}%`,
                 border: 'none',
-                borderRadius: 3,
+                borderRadius: 2,
                 cursor: 'pointer',
                 background:
                   pt.combinedScore >= 70
@@ -649,23 +673,26 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
         </div>
       )}
 
-      {/* Scrubber */}
-      <input
-        type="range"
-        min={0}
-        max={Math.max(0.1, totalDuration)}
-        step={0.05}
-        value={Math.min(playheadSec, totalDuration)}
-        onChange={(e) => {
+      {/* Click-to-Seek Bar (Zero Slider) */}
+      <div
+        className="seek-bar-track"
+        role="button"
+        tabIndex={0}
+        aria-label="Click anywhere on bar to jump playhead"
+        onClick={(e) => {
+          if (totalDuration <= 0) return;
           setIsPlaying(false);
-          onPlayheadChange(parseFloat(e.target.value));
+          const rect = e.currentTarget.getBoundingClientRect();
+          const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
+          onPlayheadChange(Number((ratio * totalDuration).toFixed(2)));
         }}
-        aria-label="Timeline playhead scrubber"
-      />
+      >
+        <div className="seek-bar-fill" style={{ width: `${progressPct}%` }} />
+      </div>
 
       {/* Playback Controls */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <div style={{ display: 'flex', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
           <button
             type="button"
             className="btn btn-ghost"
@@ -675,28 +702,54 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
               onPlayheadChange(0);
             }}
             aria-label="Restart playback"
-            style={{ padding: '8px 10px' }}
+            style={{ padding: '6px 9px', minHeight: 36 }}
           >
-            <SkipBack size={16} />
+            <SkipBack size={15} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={clips.length === 0}
+            onClick={() => {
+              setIsPlaying(false);
+              onPlayheadChange(Math.max(0, Number((playheadSec - 1).toFixed(2))));
+            }}
+            title="Back 1 second"
+            style={{ padding: '6px 8px', minHeight: 36, fontSize: 11 }}
+          >
+            <ChevronLeft size={14} /> 1s
           </button>
           <button
             type="button"
             className="btn btn-primary"
             disabled={clips.length === 0}
             onClick={() => setIsPlaying((p) => !p)}
-            style={{ minWidth: 96 }}
+            style={{ minWidth: 86, minHeight: 36, padding: '6px 12px' }}
           >
-            {isPlaying ? <Pause size={16} /> : <Play size={16} />}
+            {isPlaying ? <Pause size={15} /> : <Play size={15} />}
             {isPlaying ? 'Pause' : 'Play'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={clips.length === 0}
+            onClick={() => {
+              setIsPlaying(false);
+              onPlayheadChange(Math.min(totalDuration, Number((playheadSec + 1).toFixed(2))));
+            }}
+            title="Forward 1 second"
+            style={{ padding: '6px 8px', minHeight: 36, fontSize: 11 }}
+          >
+            1s <ChevronRight size={14} />
           </button>
           <button
             type="button"
             className="btn btn-ghost"
             onClick={() => setPreviewMuted((m) => !m)}
             aria-label={previewMuted ? 'Unmute preview' : 'Mute preview'}
-            style={{ padding: '8px 10px' }}
+            style={{ padding: '6px 9px', minHeight: 36 }}
           >
-            {previewMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            {previewMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
           </button>
         </div>
 
@@ -709,9 +762,10 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
             onSplitAtPlayhead();
           }}
           title="Cut & split clip at current playhead"
+          style={{ minHeight: 36, padding: '6px 11px' }}
         >
-          <Scissors size={15} />
-          Split Clip
+          <Scissors size={14} />
+          Split
         </button>
       </div>
     </div>

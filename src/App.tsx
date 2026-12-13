@@ -5,7 +5,11 @@ import {
   Film,
   Frame,
   KeyRound,
+  Layers,
+  LayoutTemplate,
   Music,
+  Palette,
+  Type,
   Upload,
   Wand2,
   X
@@ -64,7 +68,16 @@ import {
 } from './types/editor';
 import { formatBytes, formatTime, getEffectiveClipDuration } from './utils/formatters';
 
-type WorkspaceTab = 'ai' | 'frame' | 'text' | 'clips' | 'music';
+type WorkspaceTab =
+  | 'ai'
+  | 'templates'
+  | 'frame'
+  | 'background'
+  | 'clips'
+  | 'text'
+  | 'captions'
+  | 'overlays'
+  | 'music';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -185,7 +198,7 @@ export function App() {
       ...tpl.background,
       imageUrl: prev.mode === 'image' ? prev.imageUrl : tpl.background.imageUrl
     }));
-    setStatusMessage(`Applied ${tpl.label} template & 6-zone frame.`);
+    setStatusMessage(`Applied ${tpl.label} template.`);
   };
 
   const handleApplySavedTemplate = (tpl: SavedReelTemplate) => {
@@ -206,9 +219,8 @@ export function App() {
       frame: cloneFrame(frame),
       background: { ...background }
     };
-    const next = saveCustomTemplate(item);
-    setSavedTemplates(next);
-    setStatusMessage(`Saved custom frame template "${name}".`);
+    setSavedTemplates(saveCustomTemplate(item));
+    setStatusMessage(`Saved template "${name}".`);
   };
 
   const handleDeleteCustomTemplate = (id: string) => {
@@ -238,9 +250,7 @@ export function App() {
         return next;
       });
       setActiveTab('ai');
-      setStatusMessage(
-        `Uploaded ${inspected.length} clip(s). Click Auto Edit or customize your 6-zone frame.`
-      );
+      setStatusMessage(`Uploaded ${inspected.length} clip(s). Pick any tool from the bottom bar!`);
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Failed to import video.');
     } finally {
@@ -366,7 +376,7 @@ export function App() {
       setEnergyCurve(res.energyCurve);
       setHighlights(res.highlights);
       setStatusMessage(
-        `Topic "${res.summary.detectedTopic}" edited — banners, Urdu/English captions, ${res.versions[0]?.imageOverlays.length || 0} supporting visual(s) & 3 reel versions ready!`
+        `AI edited "${res.summary.detectedTopic}" with banners, Urdu/English captions & ${res.versions[0]?.imageOverlays.length || 0} supporting visual(s)!`
       );
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'AI Auto-Edit failed.');
@@ -393,7 +403,7 @@ export function App() {
         topicTag: sv.topic
       }
     ]);
-    setStatusMessage(`Placed "${sv.title}" onto Track V2.`);
+    setStatusMessage(`Added "${sv.title}" to Track V2.`);
   };
 
   const handleSelectReelVersion = (versionId: string) => {
@@ -440,11 +450,7 @@ export function App() {
         topicHint || aiSummary?.detectedTopic
       );
       setCaptions(res.captions);
-      setStatusMessage(
-        res.usedGemini
-          ? `Synced ${res.captions.length} Gemini AI Urdu & English captions.`
-          : `Synced ${res.captions.length} timed Urdu & English captions.`
-      );
+      setStatusMessage(`Synced ${res.captions.length} Urdu & English captions.`);
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Caption generation failed.');
     } finally {
@@ -482,7 +488,7 @@ export function App() {
             ...prev,
             overallLevel: 'safe',
             score: 14,
-            audioRiskNote: 'Flagged clip audio muted. Safe to pair with ClipCraft royalty-free audio.',
+            audioRiskNote: 'Flagged clip audio muted.',
             findings: prev.findings.map((f) =>
               flaggedIds.has(f.clipId) ? { ...f, riskLevel: 'safe', shouldMuteAudio: false } : f
             )
@@ -503,7 +509,7 @@ export function App() {
     setExportProgress({
       active: true,
       percent: 0,
-      stage: `Preparing ${quality.toUpperCase()} render, 6-zone frame & multi-track mixer...`
+      stage: `Rendering ${quality.toUpperCase()} reel & multi-track mixer...`
     });
 
     try {
@@ -535,6 +541,18 @@ export function App() {
     }
   };
 
+  const dockTools: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
+    { id: 'ai', label: 'AI Auto', icon: <Wand2 size={16} /> },
+    { id: 'templates', label: 'Templates', icon: <LayoutTemplate size={16} /> },
+    { id: 'frame', label: 'Frame', icon: <Frame size={16} /> },
+    { id: 'background', label: 'BG & Crop', icon: <Palette size={16} /> },
+    { id: 'clips', label: `Clips (${clips.length})`, icon: <Film size={16} /> },
+    { id: 'text', label: 'Text', icon: <Type size={16} /> },
+    { id: 'captions', label: 'Captions', icon: <Captions size={16} /> },
+    { id: 'overlays', label: 'Overlays', icon: <Layers size={16} /> },
+    { id: 'music', label: 'Audio', icon: <Music size={16} /> }
+  ];
+
   return (
     <div className="studio-shell">
       <input
@@ -554,14 +572,30 @@ export function App() {
         <div className="brand-row">
           <img src="/icons/icon-192.png" alt="ClipCraft" className="brand-icon" />
           <div>
-            <h1 style={{ fontSize: 18, lineHeight: 1.1 }}>ClipCraft AI</h1>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              Social Reel Studio · 6-Zone Frame &amp; 4K
+            <h1 style={{ fontSize: 17, lineHeight: 1.1 }}>ClipCraft AI</h1>
+            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+              CapCut-Style Reel Studio · No Sliders · 4K Export
             </div>
           </div>
         </div>
 
         <div className="topbar-actions">
+          {statusMessage && (
+            <span
+              className="badge"
+              style={{
+                maxWidth: 340,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                color: 'var(--cyan)',
+                background: 'var(--surface-2)'
+              }}
+              title={statusMessage}
+            >
+              {statusMessage}
+            </span>
+          )}
           {installPrompt && (
             <button
               type="button"
@@ -571,7 +605,7 @@ export function App() {
                 await installPrompt.userChoice;
                 setInstallPrompt(null);
               }}
-              style={{ minHeight: 36, padding: '6px 10px', fontSize: 12 }}
+              style={{ minHeight: 36, padding: '5px 10px', fontSize: 12 }}
             >
               Install App
             </button>
@@ -581,74 +615,37 @@ export function App() {
             className="btn btn-ghost"
             onClick={() => quickUploadInputRef.current?.click()}
             disabled={isImporting}
-            style={{ minHeight: 38, padding: '6px 10px' }}
-            title="Upload video clips"
+            style={{ minHeight: 36, padding: '5px 11px' }}
           >
-            <Upload size={15} />
+            <Upload size={14} /> Upload
           </button>
           <button
             type="button"
             className="btn btn-ghost"
             onClick={() => setShowKeyModal(true)}
             title="Optional Gemini API Key Settings"
-            style={{ minHeight: 38, padding: '6px 10px' }}
+            style={{ minHeight: 36, padding: '5px 9px' }}
           >
-            <KeyRound size={15} />
+            <KeyRound size={14} />
           </button>
           <button
             type="button"
             className="btn btn-primary"
             disabled={clips.length === 0 || exportProgress.active}
             onClick={handleExport}
-            style={{ minHeight: 38, padding: '6px 14px' }}
+            style={{ minHeight: 36, padding: '5px 13px' }}
           >
-            <Download size={15} />
-            Export {quality.toUpperCase()}
+            <Download size={14} /> Export {quality.toUpperCase()}
           </button>
         </div>
       </header>
 
-      {/* Status Toast */}
-      {statusMessage && (
-        <div
-          style={{
-            maxWidth: 1440,
-            width: '100%',
-            margin: '8px auto 0',
-            padding: '0 16px'
-          }}
-        >
-          <div
-            style={{
-              background: 'var(--surface-2)',
-              border: '1px solid var(--border)',
-              borderRadius: 12,
-              padding: '8px 12px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              fontSize: 13
-            }}
-          >
-            <span>{statusMessage}</span>
-            <button
-              type="button"
-              onClick={() => setStatusMessage(null)}
-              style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Main Responsive Studio */}
-      <main className="studio-main">
-        {/* Left Column: Preview Stage + Multi-Track Timeline */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {clips.length === 0 ? (
-            <div className="panel-card" style={{ padding: 0, overflow: 'hidden' }}>
-              <div style={{ position: 'relative', height: 230 }}>
+      {/* Upper Stage: Left Preview Canvas + Right Multi-Track Timeline */}
+      <div className="studio-upper">
+        {clips.length === 0 ? (
+          <>
+            <div className="panel-card" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+              <div style={{ position: 'relative', flex: 1, minHeight: 190 }}>
                 <img
                   src="/hero-studio.jpg"
                   alt="ClipCraft studio workspace"
@@ -662,20 +659,20 @@ export function App() {
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'flex-end',
-                    padding: 18
+                    padding: 16
                   }}
                 >
-                  <h2 style={{ fontSize: 22 }}>AI Social Media Reel Studio</h2>
-                  <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
-                    6-Zone Customizable Frame System, Green Screen Chroma Key, Multi-Track Timeline, Topic Visual Finder, Urdu/Arabic/English Captions &amp; 4K Export.
+                  <h2 style={{ fontSize: 20 }}>AI Social Media Reel Studio</h2>
+                  <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+                    CapCut-style bottom options dock — zero sliders, zero horizontal swipe.
                   </p>
                 </div>
               </div>
-              <div style={{ padding: 14, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ padding: 12 }}>
                 <button
                   type="button"
                   className="btn btn-primary"
-                  style={{ flex: 1, minHeight: 46 }}
+                  style={{ width: '100%', minHeight: 44 }}
                   disabled={isImporting}
                   onClick={() => quickUploadInputRef.current?.click()}
                 >
@@ -684,113 +681,94 @@ export function App() {
                 </button>
               </div>
             </div>
-          ) : (
-            <>
-              <VideoPreviewStage
-                clips={clips}
-                platform={platform}
-                quality={quality}
-                styleMode={styleMode}
-                activeVersionName={activeVersionName}
-                cropToFill={cropToFill}
-                enhancements={enhancements}
-                background={background}
-                frame={frame}
-                overlays={overlays}
-                videoOverlays={videoOverlays}
-                imageOverlays={imageOverlays}
-                motionGraphics={motionGraphics}
-                stickers={stickers}
-                captions={captions}
-                burnCaptions={burnCaptions}
-                sfxEvents={sfxEvents}
-                music={music}
-                energyCurve={energyCurve}
-                playheadSec={playheadSec}
-                selectedOverlayId={selectedOverlayId}
-                onSelectOverlay={setSelectedOverlayId}
-                onMoveTextOverlay={(id, x, y) =>
-                  setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, x, y } : o)))
-                }
-                onMoveVideoOverlay={(id, x, y) =>
-                  setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, x, y } : v)))
-                }
-                onMoveImageOverlay={(id, x, y) =>
-                  setImageOverlays((prev) => prev.map((img) => (img.id === id ? { ...img, x, y } : img)))
-                }
-                onMoveSticker={(id, x, y) =>
-                  setStickers((prev) => prev.map((st) => (st.id === id ? { ...st, x, y } : st)))
-                }
-                onMoveLogo={(x, y) =>
-                  setFrame((prev) => ({ ...prev, logoArea: { ...prev.logoArea, x, y } }))
-                }
-                onMoveWatermark={(x, y) =>
-                  setFrame((prev) => ({ ...prev, watermark: { ...prev.watermark, x, y } }))
-                }
-                onPlayheadChange={setPlayheadSec}
-                onSplitAtPlayhead={() => handleSplitClip()}
-              />
 
-              <MultiTrackTimeline
-                clips={clips}
-                videoOverlays={videoOverlays}
-                imageOverlays={imageOverlays}
-                overlays={overlays}
-                motionGraphics={motionGraphics}
-                captions={captions}
-                music={music}
-                sfxEvents={sfxEvents}
-                playheadSec={playheadSec}
-                totalDurationSec={totalDurationSec}
-                selectedClipId={selectedClipId}
-                onSeek={setPlayheadSec}
-                onSelectClip={setSelectedClipId}
-                onJumpTab={(t) => setActiveTab(t)}
-              />
-            </>
-          )}
-        </section>
+            <MultiTrackTimeline
+              clips={clips}
+              videoOverlays={videoOverlays}
+              imageOverlays={imageOverlays}
+              overlays={overlays}
+              motionGraphics={motionGraphics}
+              captions={captions}
+              music={music}
+              sfxEvents={sfxEvents}
+              playheadSec={playheadSec}
+              totalDurationSec={totalDurationSec}
+              selectedClipId={selectedClipId}
+              onSeek={setPlayheadSec}
+              onSelectClip={setSelectedClipId}
+              onJumpTab={(t) => setActiveTab(t)}
+            />
+          </>
+        ) : (
+          <>
+            <VideoPreviewStage
+              clips={clips}
+              platform={platform}
+              quality={quality}
+              styleMode={styleMode}
+              activeVersionName={activeVersionName}
+              cropToFill={cropToFill}
+              enhancements={enhancements}
+              background={background}
+              frame={frame}
+              overlays={overlays}
+              videoOverlays={videoOverlays}
+              imageOverlays={imageOverlays}
+              motionGraphics={motionGraphics}
+              stickers={stickers}
+              captions={captions}
+              burnCaptions={burnCaptions}
+              sfxEvents={sfxEvents}
+              music={music}
+              energyCurve={energyCurve}
+              playheadSec={playheadSec}
+              selectedOverlayId={selectedOverlayId}
+              onSelectOverlay={setSelectedOverlayId}
+              onMoveTextOverlay={(id, x, y) =>
+                setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, x, y } : o)))
+              }
+              onMoveVideoOverlay={(id, x, y) =>
+                setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, x, y } : v)))
+              }
+              onMoveImageOverlay={(id, x, y) =>
+                setImageOverlays((prev) => prev.map((img) => (img.id === id ? { ...img, x, y } : img)))
+              }
+              onMoveSticker={(id, x, y) =>
+                setStickers((prev) => prev.map((st) => (st.id === id ? { ...st, x, y } : st)))
+              }
+              onMoveLogo={(x, y) =>
+                setFrame((prev) => ({ ...prev, logoArea: { ...prev.logoArea, x, y } }))
+              }
+              onMoveWatermark={(x, y) =>
+                setFrame((prev) => ({ ...prev, watermark: { ...prev.watermark, x, y } }))
+              }
+              onPlayheadChange={setPlayheadSec}
+              onSplitAtPlayhead={() => handleSplitClip()}
+            />
 
-        {/* Right Column: Inspector & Studio Panels */}
-        <section>
-          <div className="desktop-tabs">
-            <button
-              type="button"
-              className={`chip ${activeTab === 'ai' ? 'active' : ''}`}
-              onClick={() => setActiveTab('ai')}
-            >
-              <Wand2 size={14} /> AI Studio
-            </button>
-            <button
-              type="button"
-              className={`chip ${activeTab === 'frame' ? 'active' : ''}`}
-              onClick={() => setActiveTab('frame')}
-            >
-              <Frame size={14} /> Frame &amp; BG
-            </button>
-            <button
-              type="button"
-              className={`chip ${activeTab === 'text' ? 'active' : ''}`}
-              onClick={() => setActiveTab('text')}
-            >
-              <Captions size={14} /> Text, VFX &amp; Overlays
-            </button>
-            <button
-              type="button"
-              className={`chip ${activeTab === 'clips' ? 'active' : ''}`}
-              onClick={() => setActiveTab('clips')}
-            >
-              <Film size={14} /> Clips ({clips.length})
-            </button>
-            <button
-              type="button"
-              className={`chip indigo ${activeTab === 'music' ? 'active' : ''}`}
-              onClick={() => setActiveTab('music')}
-            >
-              <Music size={14} /> Audio &amp; Music
-            </button>
-          </div>
+            <MultiTrackTimeline
+              clips={clips}
+              videoOverlays={videoOverlays}
+              imageOverlays={imageOverlays}
+              overlays={overlays}
+              motionGraphics={motionGraphics}
+              captions={captions}
+              music={music}
+              sfxEvents={sfxEvents}
+              playheadSec={playheadSec}
+              totalDurationSec={totalDurationSec}
+              selectedClipId={selectedClipId}
+              onSeek={setPlayheadSec}
+              onSelectClip={setSelectedClipId}
+              onJumpTab={(t) => setActiveTab(t)}
+            />
+          </>
+        )}
+      </div>
 
+      {/* CapCut-Style Bottom Options Tray (Separate Clean Panel Below for Active Tool) */}
+      <section className="capcut-tray" aria-label="Active tool options">
+        <div className="capcut-tray-inner">
           {activeTab === 'ai' && (
             <AiStudioPanel
               clipCount={clips.length}
@@ -830,8 +808,9 @@ export function App() {
             />
           )}
 
-          {activeTab === 'frame' && (
+          {(activeTab === 'templates' || activeTab === 'frame' || activeTab === 'background') && (
             <FrameSystemPanel
+              section={activeTab}
               selectedTemplateId={selectedTemplateId}
               savedTemplates={savedTemplates}
               frame={frame}
@@ -871,8 +850,9 @@ export function App() {
             />
           )}
 
-          {activeTab === 'text' && (
+          {(activeTab === 'text' || activeTab === 'captions' || activeTab === 'overlays') && (
             <TextAndCaptionsPanel
+              section={activeTab}
               totalDurationSec={totalDurationSec}
               playheadSec={playheadSec}
               overlays={overlays}
@@ -936,51 +916,22 @@ export function App() {
               onRemoveSfx={(id) => setSfxEvents((prev) => prev.filter((s) => s.id !== id))}
             />
           )}
-        </section>
-      </main>
+        </div>
+      </section>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="mobile-bottom-nav" aria-label="Editor tools">
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'ai' ? 'active' : ''}`}
-          onClick={() => setActiveTab('ai')}
-        >
-          <Wand2 size={18} />
-          AI Studio
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'frame' ? 'active' : ''}`}
-          onClick={() => setActiveTab('frame')}
-        >
-          <Frame size={18} />
-          Frame
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'text' ? 'active' : ''}`}
-          onClick={() => setActiveTab('text')}
-        >
-          <Captions size={18} />
-          VFX/Text
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'clips' ? 'active' : ''}`}
-          onClick={() => setActiveTab('clips')}
-        >
-          <Film size={18} />
-          Clips
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'music' ? 'active' : ''}`}
-          onClick={() => setActiveTab('music')}
-        >
-          <Music size={18} />
-          Audio
-        </button>
+      {/* CapCut-Style Bottom Tool Dock (PC & Mobile — Separate Button Per Tool, No Horizontal Scroll) */}
+      <nav className="capcut-dock-bar" aria-label="Editor tools">
+        {dockTools.map((tool) => (
+          <button
+            key={tool.id}
+            type="button"
+            className={`dock-tool-btn ${activeTab === tool.id ? 'active' : ''}`}
+            onClick={() => setActiveTab(tool.id)}
+          >
+            {tool.icon}
+            <span>{tool.label}</span>
+          </button>
+        ))}
       </nav>
 
       {/* Export Progress Modal */}
