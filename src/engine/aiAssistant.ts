@@ -31,6 +31,7 @@ export interface AssistantActionResult {
   topicToPlace?: string;
   triggerAutoEdit?: boolean;
   triggerCaptions?: boolean;
+  enhanceAllCinematic?: boolean;
 }
 
 const COLOR_MAP: Record<string, { bg: string; border: string; accent: string; label: string }> = {
@@ -84,9 +85,12 @@ function runDeterministicAssistant(command: string): AssistantActionResult {
     res.setStyle = 'vlog';
     actionsTaken.push('Podcast / Vlog template');
     if (/banao|create|make|auto|edit|reel/.test(c)) res.triggerAutoEdit = true;
-  } else if (/cinema|cinematic|film|movie/.test(c)) {
-    res.setStyle = 'cinematic';
-    actionsTaken.push('Cinematic color & music style');
+  } else if (/cinema|cinematic|film|movie|color\s*grad|brightness|contrast|brighter|roshni/.test(c)) {
+    if (/cinema|cinematic|film|movie/.test(c)) {
+      res.setStyle = 'cinematic';
+    }
+    res.enhanceAllCinematic = true;
+    actionsTaken.push('Enhanced cinematic color grading, brightness & contrast on all clips');
     if (/banao|create|make|auto|edit|reel/.test(c)) res.triggerAutoEdit = true;
   }
 

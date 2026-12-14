@@ -25,6 +25,10 @@ interface EditPageProps {
   onSplitClip: (id: string) => void;
   onRemoveClip: (id: string) => void;
   onUpdateClip: (id: string, patch: Partial<VideoClip>) => void;
+  onEnhanceAllClips: (
+    mode: 'cinematic' | 'auto_balance' | 'apply_current' | 'reset',
+    referenceClip?: VideoClip
+  ) => void;
 
   headlineLanguage: HeadlineLanguage;
   onSelectLanguage: (lang: HeadlineLanguage) => void;
@@ -102,6 +106,7 @@ export const EditPage: React.FC<EditPageProps> = (props) => {
           onSplitClip={props.onSplitClip}
           onRemoveClip={props.onRemoveClip}
           onUpdateClip={props.onUpdateClip}
+          onEnhanceAllClips={props.onEnhanceAllClips}
         />
       ) : (
         <TextAndCaptionsPanel

@@ -1184,7 +1184,17 @@ export const REEL_TEMPLATES: ReelTemplateSpec[] = [
 ];
 
 export type TransitionType = 'none' | 'crossfade' | 'fadeBlack' | 'slideLeft' | 'zoomPop' | 'flashCut';
-export type ColorFilter = 'natural' | 'vibrant' | 'cinemaWarm' | 'crispCool' | 'punchy' | 'islamicGold' | 'gamingNeon' | 'bw';
+export type ColorFilter =
+  | 'natural'
+  | 'vibrant'
+  | 'cinemaWarm'
+  | 'cinemaTeal'
+  | 'cinemaHdr'
+  | 'crispCool'
+  | 'punchy'
+  | 'islamicGold'
+  | 'gamingNeon'
+  | 'bw';
 export type ZoomEffectType = 'none' | 'pushIn' | 'zoomPunch' | 'zoomOut';
 export type ParticleEffectType = 'none' | 'sparkles' | 'confetti' | 'embers' | 'crescentGlow' | 'speedLines';
 export type TextAnimationType = 'none' | 'pop' | 'slideUp' | 'fadeGlow' | 'typewriter';

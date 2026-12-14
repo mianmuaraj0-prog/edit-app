@@ -72,6 +72,7 @@ interface AiStudioPanelProps {
   onTrimToHighlight: (h: HighlightSegment) => void;
   onRunCopyrightCheck: () => void;
   onMuteFlaggedAudio: () => void;
+  onEnhanceAllClips?: (mode: 'cinematic' | 'auto_balance') => void;
 }
 
 const ZOOM_OPTIONS: Array<{ id: ZoomEffectType; label: string }> = [
@@ -142,7 +143,8 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   onRunHighlightDetection,
   onTrimToHighlight,
   onRunCopyrightCheck,
-  onMuteFlaggedAudio
+  onMuteFlaggedAudio,
+  onEnhanceAllClips
 }) => {
   const [copiedMeta, setCopiedMeta] = useState(false);
 
@@ -319,6 +321,15 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
           >
             {autoPlaceVisuals ? 'Auto Visuals On' : 'Manual Visuals'}
           </button>
+          {onEnhanceAllClips && clipCount > 0 && (
+            <button
+              type="button"
+              className="chip indigo active"
+              onClick={() => onEnhanceAllClips('cinematic')}
+            >
+              <Sparkles size={11} /> Cinematic Grade All Clips
+            </button>
+          )}
         </div>
 
         <div className="wrap-row">

@@ -4,6 +4,8 @@ import {
   ArrowRight,
   Plus,
   Scissors,
+  Sparkles,
+  Sun,
   Trash2,
   Upload,
   Volume2,
@@ -23,6 +25,10 @@ interface TimelinePanelProps {
   onSplitClip: (id: string) => void;
   onRemoveClip: (id: string) => void;
   onUpdateClip: (id: string, patch: Partial<VideoClip>) => void;
+  onEnhanceAllClips?: (
+    mode: 'cinematic' | 'auto_balance' | 'apply_current' | 'reset',
+    referenceClip?: VideoClip
+  ) => void;
 }
 
 const TRANSITIONS: Array<{ id: TransitionType; label: string }> = [
@@ -35,9 +41,11 @@ const TRANSITIONS: Array<{ id: TransitionType; label: string }> = [
 ];
 
 const FILTERS: Array<{ id: ColorFilter; label: string }> = [
+  { id: 'cinemaWarm', label: 'Cinema Warm' },
+  { id: 'cinemaTeal', label: 'Teal & Orange' },
+  { id: 'cinemaHdr', label: 'Cinema HDR' },
   { id: 'natural', label: 'Natural' },
   { id: 'vibrant', label: 'Vibrant' },
-  { id: 'cinemaWarm', label: 'Cinema' },
   { id: 'crispCool', label: 'Crisp' },
   { id: 'punchy', label: 'Punchy' },
   { id: 'islamicGold', label: 'Islamic Gold' },
@@ -54,7 +62,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onMoveClip,
   onSplitClip,
   onRemoveClip,
-  onUpdateClip
+  onUpdateClip,
+  onEnhanceAllClips
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const selectedClip = clips.find((c) => c.id === selectedClipId) || clips[0] || null;
@@ -93,6 +102,25 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             {isImporting ? 'Loading...' : 'Add Clips'}
           </button>
         </div>
+
+        {clips.length > 0 && onEnhanceAllClips && (
+          <div className="wrap-row" style={{ background: 'var(--surface-2)', padding: '7px 9px', borderRadius: 11 }}>
+            <button
+              type="button"
+              className="chip active"
+              onClick={() => onEnhanceAllClips('cinematic')}
+            >
+              <Sparkles size={12} /> Cinematic Look (All Clips)
+            </button>
+            <button
+              type="button"
+              className="chip indigo active"
+              onClick={() => onEnhanceAllClips('auto_balance')}
+            >
+              <Sun size={12} /> Auto-Balance Brightness &amp; Contrast
+            </button>
+          </div>
+        )}
 
         {clips.length === 0 ? (
           <div
@@ -294,7 +322,19 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           </div>
 
           <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Color Grade Pack</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 6, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Cinematic Color Grade Pack</span>
+              {onEnhanceAllClips && (
+                <button
+                  type="button"
+                  className="chip indigo active"
+                  style={{ minHeight: 28, fontSize: 11, padding: '3px 9px' }}
+                  onClick={() => onEnhanceAllClips('apply_current', selectedClip)}
+                >
+                  Apply Look to All Clips
+                </button>
+              )}
+            </div>
             <div className="wrap-row">
               {FILTERS.map((f) => (
                 <button
@@ -307,6 +347,36 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8 }}>
+            <StepperControl
+              label="Brightness"
+              value={selectedClip.brightnessBoost}
+              min={0.75}
+              max={1.45}
+              step={0.05}
+              formatValue={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => onUpdateClip(selectedClip.id, { brightnessBoost: v })}
+            />
+            <StepperControl
+              label="Contrast"
+              value={selectedClip.contrastBoost}
+              min={0.8}
+              max={1.5}
+              step={0.05}
+              formatValue={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => onUpdateClip(selectedClip.id, { contrastBoost: v })}
+            />
+            <StepperControl
+              label="Color Depth"
+              value={selectedClip.saturationBoost}
+              min={0.6}
+              max={1.5}
+              step={0.05}
+              formatValue={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => onUpdateClip(selectedClip.id, { saturationBoost: v })}
+            />
           </div>
 
           <div style={{ background: 'var(--surface-2)', borderRadius: 11, padding: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>

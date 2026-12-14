@@ -51,6 +51,7 @@ interface AutoReelPageProps {
   onTrimToHighlight: (h: HighlightSegment) => void;
   onRunCopyrightCheck: () => void;
   onMuteFlaggedAudio: () => void;
+  onEnhanceAllClips: (mode: 'cinematic' | 'auto_balance') => void;
 }
 
 export const AutoReelPage: React.FC<AutoReelPageProps> = (props) => {

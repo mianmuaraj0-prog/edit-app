@@ -35,7 +35,7 @@ import {
   saveCustomTemplate
 } from './engine/brollEngine';
 import { exportTimelineVideo } from './engine/videoExporter';
-import { inspectUploadedVideo } from './engine/videoInspect';
+import { analyzeFrameColorAndFocus, inspectUploadedVideo } from './engine/videoInspect';
 import {
   completeTikTokOAuthFromCallback,
   deleteSavedProject,
@@ -434,6 +434,80 @@ export function App() {
     setClips((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   };
 
+  const handleEnhanceAllClips = async (
+    mode: 'cinematic' | 'auto_balance' | 'apply_current' | 'reset',
+    referenceClip?: VideoClip
+  ) => {
+    if (clips.length === 0) return;
+
+    if (mode === 'apply_current' && referenceClip) {
+      const patch = {
+        filter: referenceClip.filter,
+        brightnessBoost: referenceClip.brightnessBoost,
+        contrastBoost: referenceClip.contrastBoost,
+        saturationBoost: referenceClip.saturationBoost
+      };
+      setClips((prev) => prev.map((c) => ({ ...c, ...patch })));
+      setSourceClips((prev) => prev.map((c) => ({ ...c, ...patch })));
+      setEnhancements((prev) => ({ ...prev, autoColorGrade: true }));
+      setStatusMessage(`Applied ${referenceClip.filter} color grade & exposure to all clips.`);
+      return;
+    }
+
+    if (mode === 'reset') {
+      const resetPatch = {
+        filter: 'natural' as const,
+        brightnessBoost: 1,
+        contrastBoost: 1,
+        saturationBoost: 1
+      };
+      setClips((prev) => prev.map((c) => ({ ...c, ...resetPatch })));
+      setSourceClips((prev) => prev.map((c) => ({ ...c, ...resetPatch })));
+      setStatusMessage('Reset color grade on all clips.');
+      return;
+    }
+
+    setStatusMessage('Analyzing lighting, contrast & cinematic color across all clips...');
+    const analyzedById = new Map<
+      string,
+      { brightnessBoost: number; contrastBoost: number; saturationBoost: number; focusX: number; focusY: number }
+    >();
+    await Promise.all(
+      clips.map(async (c) => {
+        const res = await analyzeFrameColorAndFocus(c);
+        analyzedById.set(c.id, res);
+      })
+    );
+
+    const applyEnhancement = (c: VideoClip): VideoClip => {
+      const stats = analyzedById.get(c.id);
+      return {
+        ...c,
+        filter: mode === 'cinematic' ? 'cinemaWarm' : c.filter,
+        focusX: stats?.focusX ?? c.focusX,
+        focusY: stats?.focusY ?? c.focusY,
+        brightnessBoost: Number(
+          Math.min(1.38, (stats?.brightnessBoost ?? 1.05) + (mode === 'cinematic' ? 0.02 : 0)).toFixed(2)
+        ),
+        contrastBoost: Number(
+          Math.min(1.42, (stats?.contrastBoost ?? 1.12) + (mode === 'cinematic' ? 0.04 : 0)).toFixed(2)
+        ),
+        saturationBoost: Number(
+          Math.min(1.38, (stats?.saturationBoost ?? 1.12) + (mode === 'cinematic' ? 0.03 : 0)).toFixed(2)
+        )
+      };
+    };
+
+    setClips((prev) => prev.map(applyEnhancement));
+    setSourceClips((prev) => prev.map(applyEnhancement));
+    setEnhancements((prev) => ({ ...prev, autoColorGrade: true }));
+    setStatusMessage(
+      mode === 'cinematic'
+        ? 'Applied cinematic color grading, brightness & contrast to all clips!'
+        : 'Auto-balanced brightness, contrast & color across all clips!'
+    );
+  };
+
   const applyReelVersion = (ver: ReelVersion) => {
     setActiveVersionId(ver.id);
     setClips(ver.clips);
@@ -707,6 +781,10 @@ export function App() {
           Math.max(5, totalDurationSec || 10)
         );
         visuals.slice(0, 2).forEach(handlePlaceSuggestedVisual);
+      }
+
+      if (plan.enhanceAllCinematic && clips.length > 0) {
+        await handleEnhanceAllClips('cinematic');
       }
 
       if (plan.triggerAutoEdit && clips.length > 0) {
@@ -1142,6 +1220,7 @@ export function App() {
                   onTrimToHighlight={handleTrimToHighlight}
                   onRunCopyrightCheck={handleRunCopyrightCheck}
                   onMuteFlaggedAudio={handleMuteFlaggedAudio}
+                  onEnhanceAllClips={handleEnhanceAllClips}
                 />
               )}
 
@@ -1156,6 +1235,7 @@ export function App() {
                   onSplitClip={(id) => handleSplitClip(id)}
                   onRemoveClip={handleRemoveClip}
                   onUpdateClip={handleUpdateClip}
+                  onEnhanceAllClips={handleEnhanceAllClips}
                   headlineLanguage={headlineLanguage}
                   onSelectLanguage={setHeadlineLanguage}
                   totalDurationSec={totalDurationSec}

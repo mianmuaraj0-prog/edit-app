@@ -48,7 +48,7 @@ export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
     }
   );
 
-  return {
+  const baseClip: VideoClip = {
     id: crypto.randomUUID(),
     name: file.name,
     file,
@@ -62,14 +62,14 @@ export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
     speed: 1,
     volume: 1,
     muted: false,
-    filter: 'natural',
+    filter: 'cinemaWarm',
     transitionIn: 'crossfade',
     transitionDuration: 0.4,
     focusX: 0.5,
     focusY: 0.42,
-    brightnessBoost: 1,
-    contrastBoost: 1,
-    saturationBoost: 1,
+    brightnessBoost: 1.04,
+    contrastBoost: 1.12,
+    saturationBoost: 1.12,
     chromaKey: {
       enabled: false,
       keyColor: 'green',
@@ -78,11 +78,23 @@ export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
       smoothness: 0.08
     }
   };
+
+  // Automatically balance brightness, contrast, saturation & speaker focus on import
+  const analyzed = await analyzeFrameColorAndFocus(baseClip);
+  return {
+    ...baseClip,
+    focusX: analyzed.focusX,
+    focusY: analyzed.focusY,
+    brightnessBoost: analyzed.brightnessBoost,
+    contrastBoost: analyzed.contrastBoost,
+    saturationBoost: analyzed.saturationBoost
+  };
 }
 
 /**
  * Real frame luminance & skin/speaker salience detector:
- * Computes automatic brightness/contrast/saturation corrections AND speaker focal anchor.
+ * Computes automatic brightness/contrast/saturation corrections AND speaker focal anchor
+ * tuned for balanced cinematic dynamic range.
  */
 export async function analyzeFrameColorAndFocus(clip: VideoClip): Promise<{
   focusX: number;
@@ -124,6 +136,7 @@ export async function analyzeFrameColorAndFocus(clip: VideoClip): Promise<{
 
     let lumSum = 0;
     let lumSqSum = 0;
+    let satSum = 0;
     let skinWeightSum = 0;
     let weightedX = 0;
     let weightedY = 0;
@@ -137,6 +150,9 @@ export async function analyzeFrameColorAndFocus(clip: VideoClip): Promise<{
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
         lumSum += lum;
         lumSqSum += lum * lum;
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        satSum += maxC > 0 ? (maxC - minC) / maxC : 0;
 
         // Skin-tone / speaker face salience weighting
         const isSkin = r > 90 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 12;
@@ -150,10 +166,18 @@ export async function analyzeFrameColorAndFocus(clip: VideoClip): Promise<{
     const totalPx = w * h;
     const avgLum = lumSum / totalPx;
     const stdLum = Math.sqrt(Math.max(0, lumSqSum / totalPx - avgLum * avgLum));
+    const avgSat = satSum / totalPx;
 
-    const brightnessBoost = avgLum < 85 ? 1.14 : avgLum > 185 ? 0.94 : 1.03;
-    const contrastBoost = stdLum < 42 ? 1.16 : stdLum > 75 ? 0.98 : 1.06;
-    const saturationBoost = 1.08;
+    // Cinematic brightness balancing: lift dim scenes gently, tame overly bright scenes
+    const brightnessBoost =
+      avgLum < 72 ? 1.18 : avgLum < 98 ? 1.10 : avgLum > 188 ? 0.94 : avgLum > 155 ? 1.0 : 1.05;
+
+    // Cinematic contrast: boost flat/low-contrast footage while keeping deep shadows clean
+    const contrastBoost =
+      stdLum < 36 ? 1.22 : stdLum < 52 ? 1.15 : stdLum > 78 ? 1.04 : 1.10;
+
+    // Rich cinematic saturation without oversaturating already-vivid frames
+    const saturationBoost = avgSat < 0.24 ? 1.18 : avgSat > 0.55 ? 1.04 : 1.12;
 
     const focusX = skinWeightSum > 0 ? Math.max(0.25, Math.min(0.75, weightedX / skinWeightSum)) : 0.5;
     const focusY = skinWeightSum > 0 ? Math.max(0.2, Math.min(0.65, weightedY / skinWeightSum)) : 0.42;
@@ -163,9 +187,9 @@ export async function analyzeFrameColorAndFocus(clip: VideoClip): Promise<{
     return {
       focusX: 0.5,
       focusY: 0.42,
-      brightnessBoost: 1.04,
-      contrastBoost: 1.06,
-      saturationBoost: 1.08
+      brightnessBoost: 1.05,
+      contrastBoost: 1.12,
+      saturationBoost: 1.12
     };
   }
 }

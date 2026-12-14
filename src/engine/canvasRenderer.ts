@@ -26,25 +26,34 @@ export function hasRtlChars(text: string): boolean {
 }
 
 export function buildFilterString(clip: VideoClip, autoColor: boolean): string {
-  const b = autoColor ? clip.brightnessBoost : 1;
-  const c = autoColor ? clip.contrastBoost : 1;
-  const s = autoColor ? clip.saturationBoost : 1;
-  const autoPart = autoColor
-    ? `brightness(${b.toFixed(2)}) contrast(${c.toFixed(2)}) saturate(${s.toFixed(2)}) `
-    : '';
+  const bBase = clip.brightnessBoost || 1;
+  const cBase = clip.contrastBoost || 1;
+  const sBase = clip.saturationBoost || 1;
+
+  // When AI Color Grade is enabled, gently lift neutral exposure/contrast/richness for a filmic base
+  const b = autoColor ? Math.max(0.8, Math.min(1.45, bBase === 1 ? 1.04 : bBase)) : bBase;
+  const c = autoColor ? Math.max(0.85, Math.min(1.5, cBase === 1 ? 1.12 : cBase)) : cBase;
+  const s = autoColor ? Math.max(0.65, Math.min(1.5, sBase === 1 ? 1.1 : sBase)) : sBase;
+
+  const basePart =
+    Math.abs(b - 1) > 0.005 || Math.abs(c - 1) > 0.005 || Math.abs(s - 1) > 0.005
+      ? `brightness(${b.toFixed(2)}) contrast(${c.toFixed(2)}) saturate(${s.toFixed(2)}) `
+      : '';
 
   const look: Record<ColorFilter, string> = {
-    natural: '',
-    vibrant: 'saturate(1.28) contrast(1.08)',
-    cinemaWarm: 'sepia(0.18) saturate(1.16) contrast(1.14)',
-    crispCool: 'hue-rotate(-8deg) saturate(1.12) contrast(1.08)',
-    punchy: 'contrast(1.25) saturate(1.15)',
-    islamicGold: 'sepia(0.16) brightness(1.04) saturate(1.14) contrast(1.06)',
-    gamingNeon: 'saturate(1.38) contrast(1.22)',
-    bw: 'grayscale(1) contrast(1.2)'
+    natural: autoColor ? 'contrast(1.04) saturate(1.05)' : '',
+    vibrant: 'brightness(1.03) saturate(1.28) contrast(1.10)',
+    cinemaWarm: 'sepia(0.14) brightness(1.03) saturate(1.16) contrast(1.18)',
+    cinemaTeal: 'hue-rotate(-10deg) brightness(1.02) saturate(1.22) contrast(1.20)',
+    cinemaHdr: 'brightness(1.05) contrast(1.24) saturate(1.18)',
+    crispCool: 'hue-rotate(-7deg) brightness(1.03) saturate(1.14) contrast(1.12)',
+    punchy: 'brightness(1.02) contrast(1.26) saturate(1.18)',
+    islamicGold: 'sepia(0.15) brightness(1.05) saturate(1.16) contrast(1.10)',
+    gamingNeon: 'brightness(1.04) saturate(1.38) contrast(1.24)',
+    bw: 'grayscale(1) brightness(1.04) contrast(1.26)'
   };
 
-  const combined = `${autoPart}${look[clip.filter] || ''}`.trim();
+  const combined = `${basePart}${look[clip.filter] || ''}`.trim();
   return combined || 'none';
 }
 
@@ -216,6 +225,45 @@ export function drawEnhancedFrame(
     ctx.globalAlpha = 0.22 * alpha;
     ctx.drawImage(video, dx - 12, dy, drawW, drawH);
     ctx.drawImage(video, dx + 12, dy, drawW, drawH);
+  }
+
+  // Cinematic film split-tone & gentle radial vignette inside the clipped video box
+  const applyCinematicFinish =
+    !clip.chromaKey?.enabled &&
+    (enhancements.autoColorGrade ||
+      clip.filter === 'cinemaWarm' ||
+      clip.filter === 'cinemaTeal' ||
+      clip.filter === 'cinemaHdr' ||
+      clip.filter === 'islamicGold');
+
+  if (applyCinematicFinish) {
+    ctx.filter = 'none';
+    ctx.globalAlpha = alpha;
+
+    // Warm highlight / cool shadow split-tone via soft-light
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    const toneGrad = ctx.createLinearGradient(boxX, boxY, boxX, boxY + boxH);
+    if (clip.filter === 'cinemaTeal') {
+      toneGrad.addColorStop(0, 'rgba(255, 198, 138, 0.20)');
+      toneGrad.addColorStop(1, 'rgba(24, 118, 148, 0.24)');
+    } else {
+      toneGrad.addColorStop(0, 'rgba(255, 224, 178, 0.16)');
+      toneGrad.addColorStop(1, 'rgba(18, 38, 72, 0.20)');
+    }
+    ctx.fillStyle = toneGrad;
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.restore();
+
+    // Subtle cinematic edge vignette that keeps center crystal-clear
+    const cx = boxX + boxW / 2;
+    const cy = boxY + boxH / 2;
+    const rOuter = Math.max(boxW, boxH) * 0.72;
+    const vig = ctx.createRadialGradient(cx, cy, rOuter * 0.42, cx, cy, rOuter);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(4, 7, 14, 0.28)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(boxX, boxY, boxW, boxH);
   }
   ctx.restore();
 
