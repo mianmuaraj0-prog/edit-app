@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   Bot,
   Download,
   FilePlus2,
@@ -10,6 +11,7 @@ import {
   Save,
   Scissors,
   Settings,
+  Shield,
   Sparkles,
   Undo2,
   Upload,
@@ -18,9 +20,10 @@ import {
 } from 'lucide-react';
 import { FloatingWindow } from './components/FloatingWindow';
 import { FrameSystemPanel } from './components/FrameSystemPanel';
-import { ProLeftPanel } from './components/ProLeftPanel';
 import { ProTimeline } from './components/ProTimeline';
-import { VideoPreviewStage } from './components/VideoPreviewStage';
+import { RightInspectorPanel } from './components/RightInspectorPanel';
+import { UltimateSidebar } from './components/UltimateSidebar';
+import { StageSelectedItem, VideoPreviewStage } from './components/VideoPreviewStage';
 import { interpretAssistantCommand } from './engine/aiAssistant';
 import {
   buildTemplateClipsForCount,
@@ -33,7 +36,11 @@ import {
   runMasterAutoEdit,
   setSessionGeminiKey
 } from './engine/aiDirector';
-import { detectActiveAudioSegments } from './engine/audioEngine';
+import {
+  BUILTIN_MUSIC_PRESETS,
+  detectActiveAudioSegments,
+  synthesizePresetMusicUrl
+} from './engine/audioEngine';
 import {
   deleteCustomTemplate,
   findTopicSupportingVisuals,
@@ -42,6 +49,14 @@ import {
 } from './engine/brollEngine';
 import { exportTimelineVideo } from './engine/videoExporter';
 import { analyzeFrameColorAndFocus, inspectUploadedVideo } from './engine/videoInspect';
+import {
+  loadBrandKit,
+  saveBrandKit,
+  trackAutoEditRun,
+  trackExportCompleted,
+  trackFeatureUsage,
+  trackTemplateUsage
+} from './services/analyticsService';
 import {
   completeTikTokOAuthFromCallback,
   deleteSavedProject,
@@ -65,6 +80,7 @@ import {
   AiEnhancementSettings,
   AssistantChatItem,
   BackgroundConfig,
+  BrandKitConfig,
   CaptionSegment,
   CaptionStyleConfig,
   CopyrightCheckReport,
@@ -86,6 +102,7 @@ import {
   REEL_TEMPLATES,
   ReelTemplateId,
   ReelVersion,
+  RightInspectorTab,
   SavedProjectSnapshot,
   SavedReelTemplate,
   SfxEvent,
@@ -104,10 +121,12 @@ import {
 import { formatTime, getEffectiveClipDuration } from './utils/formatters';
 
 const TemplatesPage = lazy(() => import('./pages/TemplatesPage'));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
+const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
 const ExportPage = lazy(() => import('./pages/ExportPage'));
 const AccountPage = lazy(() => import('./pages/AccountPage'));
 
-type WorkspaceView = 'editor' | 'templates' | 'export' | 'account';
+type WorkspaceView = 'editor' | 'export' | 'account';
 type FloatingWindowMode = 'none' | 'frame';
 
 interface EditorSnapshot {
@@ -161,13 +180,18 @@ export function App() {
     loadSavedTemplates(initialUser?.id)
   );
   const [customFonts, setCustomFonts] = useState<CustomFontAsset[]>(() => loadCustomFonts());
+  const [brandKit, setBrandKit] = useState<BrandKitConfig>(() => loadBrandKit(initialUser?.id));
+  const [analyticsRefreshKey, setAnalyticsRefreshKey] = useState(0);
 
-  // Workspace Navigation & Resizable Desktop Panes
+  // Workspace Navigation & Resizable 4-Zone Desktop Panes
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('editor');
   const [leftTab, setLeftTab] = useState<LeftPanelTab>('media');
+  const [rightTab, setRightTab] = useState<RightInspectorTab>('properties');
   const [floatingWindow, setFloatingWindow] = useState<FloatingWindowMode>('none');
-  const [leftPaneWidth, setLeftPaneWidth] = useState(375);
-  const [timelineHeight, setTimelineHeight] = useState(250);
+  const [leftPaneWidth, setLeftPaneWidth] = useState(395);
+  const [rightPaneWidth, setRightPaneWidth] = useState(305);
+  const [timelineHeight, setTimelineHeight] = useState(245);
+  const [selectedStageItem, setSelectedStageItem] = useState<StageSelectedItem | null>(null);
 
   // Project Media & Timeline Tooling
   const [sourceClips, setSourceClips] = useState<VideoClip[]>([]);
@@ -348,6 +372,8 @@ export function App() {
     setSavedProjects(loadSavedProjects(nextUser?.id));
     setExportsHistory(loadExportHistory(nextUser?.id));
     setSavedTemplates(loadSavedTemplates(nextUser?.id));
+    setBrandKit(loadBrandKit(nextUser?.id));
+    setAnalyticsRefreshKey((k) => k + 1);
     const loaded = loadUserSettings(nextUser?.id);
     setUserSettings(loaded);
     setPlatform(loaded.defaultPlatform);
@@ -394,8 +420,23 @@ export function App() {
     const startX = e.clientX;
     const startW = leftPaneWidth;
     const onMove = (ev: PointerEvent) => {
-      const next = Math.max(280, Math.min(540, startW + (ev.clientX - startX)));
+      const next = Math.max(320, Math.min(540, startW + (ev.clientX - startX)));
       setLeftPaneWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const startResizeRightPane = (e: React.PointerEvent<HTMLDivElement>) => {
+    const startX = e.clientX;
+    const startW = rightPaneWidth;
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(255, Math.min(440, startW - (ev.clientX - startX)));
+      setRightPaneWidth(next);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -409,7 +450,7 @@ export function App() {
     const startY = e.clientY;
     const startH = timelineHeight;
     const onMove = (ev: PointerEvent) => {
-      const next = Math.max(205, Math.min(440, startH - (ev.clientY - startY)));
+      const next = Math.max(205, Math.min(430, startH - (ev.clientY - startY)));
       setTimelineHeight(next);
     };
     const onUp = () => {
@@ -418,6 +459,127 @@ export function App() {
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+  };
+
+  const handleSelectLeftTab = (tab: LeftPanelTab) => {
+    setWorkspaceView('editor');
+    setLeftTab(tab);
+  };
+
+  const handleRotateStageItem = (item: StageSelectedItem, deltaDeg: number) => {
+    const wrapDeg = (v: number) => Math.max(-180, Math.min(180, Math.round(v)));
+    switch (item.kind) {
+      case 'videoBox':
+        setBackground((prev) => ({
+          ...prev,
+          videoRotation: wrapDeg((prev.videoRotation ?? 0) + deltaDeg)
+        }));
+        break;
+      case 'topBanner':
+        setFrame((prev) => ({
+          ...prev,
+          topBanner: { ...prev.topBanner, rotation: wrapDeg((prev.topBanner.rotation ?? 0) + deltaDeg) }
+        }));
+        break;
+      case 'bottomBanner':
+        setFrame((prev) => ({
+          ...prev,
+          bottomBanner: { ...prev.bottomBanner, rotation: wrapDeg((prev.bottomBanner.rotation ?? 0) + deltaDeg) }
+        }));
+        break;
+      case 'leftOverlay':
+        setFrame((prev) => ({
+          ...prev,
+          leftOverlay: { ...prev.leftOverlay, rotation: wrapDeg((prev.leftOverlay.rotation ?? 0) + deltaDeg) }
+        }));
+        break;
+      case 'rightOverlay':
+        setFrame((prev) => ({
+          ...prev,
+          rightOverlay: { ...prev.rightOverlay, rotation: wrapDeg((prev.rightOverlay.rotation ?? 0) + deltaDeg) }
+        }));
+        break;
+      case 'logo':
+        setFrame((prev) => ({
+          ...prev,
+          logoArea: { ...prev.logoArea, rotation: wrapDeg((prev.logoArea.rotation ?? 0) + deltaDeg) }
+        }));
+        break;
+      case 'watermark':
+        setFrame((prev) => ({
+          ...prev,
+          watermark: { ...prev.watermark, rotation: wrapDeg((prev.watermark.rotation ?? 0) + deltaDeg) }
+        }));
+        break;
+      case 'text':
+        setOverlays((prev) =>
+          prev.map((o) => (o.id === item.id ? { ...o, rotation: wrapDeg((o.rotation ?? 0) + deltaDeg) } : o))
+        );
+        break;
+      case 'image':
+        setImageOverlays((prev) =>
+          prev.map((img) => (img.id === item.id ? { ...img, rotation: wrapDeg((img.rotation ?? 0) + deltaDeg) } : img))
+        );
+        break;
+      case 'videoOverlay':
+        setVideoOverlays((prev) =>
+          prev.map((v) => (v.id === item.id ? { ...v, rotation: wrapDeg((v.rotation ?? 0) + deltaDeg) } : v))
+        );
+        break;
+      case 'sticker':
+        setStickers((prev) =>
+          prev.map((st) => (st.id === item.id ? { ...st, rotation: wrapDeg((st.rotation ?? 0) + deltaDeg) } : st))
+        );
+        break;
+    }
+  };
+
+  const handleSaveBrandKit = () => {
+    const saved = saveBrandKit(brandKit, user?.id);
+    setBrandKit(saved);
+    trackFeatureUsage('Brand Kit', user?.name, saved.brandName);
+    setAnalyticsRefreshKey((k) => k + 1);
+    setStatusMessage(`Saved Brand Kit "${saved.brandName}".`);
+  };
+
+  const handleApplyBrandKit = () => {
+    pushHistory();
+    const saved = saveBrandKit(brandKit, user?.id);
+    setBrandKit(saved);
+    setFrame((prev) => ({
+      ...prev,
+      topBanner: {
+        ...prev.topBanner,
+        enabled: true,
+        bgColor: saved.primaryColor,
+        accentColor: saved.accentColor,
+        fontFamily: saved.preferredFont
+      },
+      bottomBanner: {
+        ...prev.bottomBanner,
+        enabled: true,
+        bgColor: saved.secondaryColor,
+        accentColor: saved.accentColor,
+        fontFamily: saved.preferredFont
+      },
+      logoArea: {
+        ...prev.logoArea,
+        enabled: true,
+        text: saved.brandName || prev.logoArea.text,
+        imageUrl: saved.logoUrl ?? prev.logoArea.imageUrl,
+        bgColor: saved.primaryColor
+      },
+      watermark: {
+        ...prev.watermark,
+        enabled: true,
+        text: saved.watermarkHandle || prev.watermark.text,
+        color: saved.accentColor
+      }
+    }));
+    setCaptionStyle((prev) => ({ ...prev, fontFamily: saved.preferredFont }));
+    trackFeatureUsage('Brand Kit', user?.name, `Applied ${saved.brandName}`);
+    setAnalyticsRefreshKey((k) => k + 1);
+    setStatusMessage(`Applied Brand Kit "${saved.brandName}" to frame, logo & watermark!`);
   };
 
   // Core Project & Editing Actions
@@ -464,6 +626,8 @@ export function App() {
       ...tpl.background,
       imageUrl: prev.mode === 'image' ? prev.imageUrl : tpl.background.imageUrl
     }));
+    trackTemplateUsage(tpl.label, user?.name);
+    setAnalyticsRefreshKey((k) => k + 1);
     setStatusMessage(`Applied ${tpl.label} template.`);
   };
 
@@ -858,6 +1022,8 @@ export function App() {
       setAiSummary(res.summary);
       setEnergyCurve(res.energyCurve);
       setHighlights(res.highlights);
+      trackAutoEditRun(targetTpl.label, user?.name);
+      setAnalyticsRefreshKey((k) => k + 1);
       setStatusMessage(
         `Built "${res.summary.detectedTopic}" reel with banners, captions & beat-synced music!`
       );
@@ -892,7 +1058,10 @@ export function App() {
       setAiSummary(res.summary);
       setEnergyCurve(res.energyCurve);
       setHighlights(res.highlights);
+      trackAutoEditRun(`${targetCount}-Clip ${activeTemplateSpec.label}`, user?.name);
+      setAnalyticsRefreshKey((k) => k + 1);
       setWorkspaceView('editor');
+      setLeftTab('media');
       setStatusMessage(
         `Built ${targetCount}-Clip ${activeTemplateSpec.label} reel with beat-aligned cuts & transitions!`
       );
@@ -1067,6 +1236,8 @@ export function App() {
       );
       setCaptions(res.captions);
       setBurnCaptions(true);
+      trackFeatureUsage('Auto Captions', user?.name, `${res.captions.length} segments`);
+      setAnalyticsRefreshKey((k) => k + 1);
       setStatusMessage(`Synced ${res.captions.length} captions onto Subtitle Track.`);
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Caption generation failed.');
@@ -1143,6 +1314,42 @@ export function App() {
       if (plan.captionStylePatch) {
         setCaptionStyle((prev) => ({ ...prev, ...plan.captionStylePatch }));
       }
+      if (plan.musicPatch) {
+        const mp = plan.musicPatch;
+        if (music) {
+          setMusic((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  volume:
+                    typeof mp.volumeDelta === 'number'
+                      ? Math.max(0.05, Math.min(1, Number((prev.volume + mp.volumeDelta).toFixed(2))))
+                      : prev.volume,
+                  playbackRate:
+                    typeof mp.playbackRate === 'number' ? mp.playbackRate : prev.playbackRate
+                }
+              : null
+          );
+        } else if (mp.ensureTrackStyle) {
+          const preset =
+            BUILTIN_MUSIC_PRESETS.find((p) => p.style === mp.ensureTrackStyle) ||
+            BUILTIN_MUSIC_PRESETS[0];
+          if (preset) {
+            const url = synthesizePresetMusicUrl(preset);
+            setMusic({
+              id: crypto.randomUUID(),
+              name: preset.name,
+              sourceType: 'builtin',
+              url,
+              durationSec: 36,
+              volume: 0.36,
+              startOffsetSec: 0,
+              bpm: preset.bpm,
+              playbackRate: mp.playbackRate ?? 1
+            });
+          }
+        }
+      }
       if (plan.topicToPlace) {
         setTopicHint(plan.topicToPlace);
         const visuals = await findTopicSupportingVisuals(
@@ -1165,6 +1372,9 @@ export function App() {
       } else if (plan.triggerCaptions && clips.length > 0) {
         await handleGenerateCaptions(nextLang);
       }
+
+      trackFeatureUsage('Super AI & Voice', user?.name, command);
+      setAnalyticsRefreshKey((k) => k + 1);
 
       const replyNote =
         plan.triggerAutoEdit && clips.length === 0
@@ -1306,7 +1516,7 @@ export function App() {
       }
     ]);
     setWorkspaceView('editor');
-    setLeftTab('stickers');
+    setLeftTab('overlays');
     setStatusMessage(`Added "${item.title}" to Overlay Track.`);
   };
 
@@ -1379,12 +1589,18 @@ export function App() {
         user?.id
       );
       setExportsHistory(nextHistory);
+      trackExportCompleted(quality, platform, user?.name);
+      setAnalyticsRefreshKey((k) => k + 1);
       setStatusMessage('Full-quality export ready to download!');
     } catch (err) {
       setExportProgress({ active: false, percent: 0, stage: '' });
       setStatusMessage(err instanceof Error ? err.message : 'Export failed.');
     }
   };
+
+  const isFullWorkspaceTab =
+    leftTab === 'templates' || leftTab === 'analytics' || leftTab === 'admin';
+  const selectedClipObj = clips.find((c) => c.id === selectedClipId) || clips[0] || null;
 
   return (
     <div className="pro-shell">
@@ -1403,10 +1619,16 @@ export function App() {
       {/* Premiere + CapCut Top Action Bar */}
       <header className="pro-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div className="brand-row" onClick={() => setWorkspaceView('editor')}>
-            <img src="/icons/icon-192.png" alt="ClipCraft" className="brand-icon" />
+          <div
+            className="brand-row"
+            onClick={() => {
+              setWorkspaceView('editor');
+              if (isFullWorkspaceTab) setLeftTab('media');
+            }}
+          >
+            <img src="/icons/icon-192.png" alt="ClipCraft AI Ultimate" className="brand-icon" />
             <div>
-              <h1 style={{ fontSize: 15.5, lineHeight: 1.1 }}>ClipCraft Studio</h1>
+              <h1 style={{ fontSize: 15.5, lineHeight: 1.1 }}>ClipCraft AI Ultimate</h1>
               <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                 {proxyQuality.toUpperCase()} Proxy · {quality.toUpperCase()} Export
               </div>
@@ -1450,17 +1672,20 @@ export function App() {
         <div className="pro-topbar-group">
           <button
             type="button"
-            className={`tool-btn ${workspaceView === 'editor' ? 'active' : ''}`}
-            onClick={() => setWorkspaceView('editor')}
+            className={`tool-btn ${workspaceView === 'editor' && !isFullWorkspaceTab ? 'active' : ''}`}
+            onClick={() => {
+              setWorkspaceView('editor');
+              if (isFullWorkspaceTab) setLeftTab('media');
+            }}
           >
             <Scissors size={13} /> <span>Editor</span>
           </button>
           <button
             type="button"
-            className={`tool-btn ${workspaceView === 'templates' ? 'active' : ''}`}
-            onClick={() => setWorkspaceView('templates')}
+            className={`tool-btn ${workspaceView === 'editor' && leftTab === 'templates' ? 'active' : ''}`}
+            onClick={() => handleSelectLeftTab('templates')}
           >
-            <LayoutTemplate size={13} /> <span>Templates (1–50)</span>
+            <LayoutTemplate size={13} /> <span>Templates</span>
           </button>
           <button
             type="button"
@@ -1472,12 +1697,23 @@ export function App() {
           <button
             type="button"
             className={`tool-btn ${workspaceView === 'editor' && leftTab === 'assistant' ? 'active-indigo' : ''}`}
-            onClick={() => {
-              setWorkspaceView('editor');
-              setLeftTab('assistant');
-            }}
+            onClick={() => handleSelectLeftTab('assistant')}
           >
-            <Bot size={13} /> <span>AI</span>
+            <Bot size={13} /> <span>Super AI</span>
+          </button>
+          <button
+            type="button"
+            className={`tool-btn ${workspaceView === 'editor' && leftTab === 'analytics' ? 'active-indigo' : ''}`}
+            onClick={() => handleSelectLeftTab('analytics')}
+          >
+            <BarChart3 size={13} /> <span>Analytics</span>
+          </button>
+          <button
+            type="button"
+            className={`tool-btn ${workspaceView === 'editor' && leftTab === 'admin' ? 'active-indigo' : ''}`}
+            onClick={() => handleSelectLeftTab('admin')}
+          >
+            <Shield size={13} /> <span>Admin</span>
           </button>
         </div>
 
@@ -1562,16 +1798,21 @@ export function App() {
           style={
             {
               '--left-pane-w': `${leftPaneWidth}px`,
+              '--right-pane-w': `${rightPaneWidth}px`,
               '--timeline-h': `${timelineHeight}px`
             } as React.CSSProperties
           }
         >
-          {/* Top Row: Resizable Left Panel + Large Center Video Preview Window */}
+          {/* Upper Workstation Row: 13-Section Left Sidebar + (Full Workspace Page OR Preview + Right Inspector) */}
           <div className="pro-upper-split">
-            <aside className="pro-left-pane" aria-label="Editor tools panel">
-              <ProLeftPanel
+            <aside
+              className={`pro-left-pane ${isFullWorkspaceTab ? 'rail-only' : ''}`}
+              aria-label="Studio sidebar and tools"
+            >
+              <UltimateSidebar
                 activeTab={leftTab}
-                onSelectTab={setLeftTab}
+                isFullWorkspaceTab={isFullWorkspaceTab}
+                onSelectTab={handleSelectLeftTab}
                 clips={clips}
                 selectedClipId={selectedClipId}
                 isImporting={isImporting}
@@ -1588,6 +1829,7 @@ export function App() {
                 enhancements={enhancements}
                 frame={frame}
                 background={background}
+                brandKit={brandKit}
                 savedTemplates={savedTemplates}
                 customFonts={customFonts}
                 overlays={overlays}
@@ -1637,6 +1879,9 @@ export function App() {
                   setFrame((prev) => ({ ...prev, rightOverlay: { ...prev.rightOverlay, ...patch } }))
                 }
                 onUpdateBackground={(patch) => setBackground((prev) => ({ ...prev, ...patch }))}
+                onUpdateBrandKit={(patch) => setBrandKit((prev) => ({ ...prev, ...patch }))}
+                onSaveBrandKit={handleSaveBrandKit}
+                onApplyBrandKit={handleApplyBrandKit}
                 onSetMusic={setMusic}
                 onUpdateMusic={(patch) => setMusic((prev) => (prev ? { ...prev, ...patch } : null))}
                 onAddSfx={(sfx) => setSfxEvents((prev) => [...prev, sfx])}
@@ -1714,233 +1959,394 @@ export function App() {
                 onTrimToHighlight={handleTrimToHighlight}
                 onRunCopyrightCheck={handleRunCopyrightCheck}
                 onMuteFlaggedAudio={handleMuteFlaggedAudio}
-                onOpenTemplatesPage={() => setWorkspaceView('templates')}
                 onOpenFrameWindow={() => setFloatingWindow('frame')}
               />
             </aside>
 
-            <div
-              className="resize-handle-x"
-              onPointerDown={startResizeLeftPane}
-              title="Drag to resize left tool panel"
-              role="separator"
-              aria-orientation="vertical"
-            />
+            {isFullWorkspaceTab ? (
+              <main className="pro-full-page-host">
+                <Suspense
+                  fallback={
+                    <div className="panel-card" style={{ padding: 24, maxWidth: 640, margin: '24px auto', color: 'var(--text-muted)' }}>
+                      Loading studio page...
+                    </div>
+                  }
+                >
+                  {leftTab === 'templates' && (
+                    <TemplatesPage
+                      clipCount={clips.length}
+                      isAutoBuilding={isAutoEditing}
+                      isImporting={isImporting}
+                      selectedTemplateId={selectedTemplateId}
+                      savedTemplates={savedTemplates}
+                      customFonts={customFonts}
+                      frame={frame}
+                      background={background}
+                      onUploadFiles={handleUploadFiles}
+                      onAutoBuildTemplateCount={handleAutoBuildTemplateCount}
+                      onSelectTemplate={(id) => {
+                        handleSelectTemplate(id);
+                      }}
+                      onApplySavedTemplate={handleApplySavedTemplate}
+                      onSaveCustomTemplate={handleSaveCustomTemplate}
+                      onDeleteCustomTemplate={handleDeleteCustomTemplate}
+                      onUpdateFrame={(patch) => setFrame((prev) => ({ ...prev, ...patch }))}
+                      onUpdateTopBanner={(patch) =>
+                        setFrame((prev) => ({ ...prev, topBanner: { ...prev.topBanner, ...patch } }))
+                      }
+                      onUpdateBottomBanner={(patch) =>
+                        setFrame((prev) => ({ ...prev, bottomBanner: { ...prev.bottomBanner, ...patch } }))
+                      }
+                      onUpdateLeftOverlay={(patch) =>
+                        setFrame((prev) => ({ ...prev, leftOverlay: { ...prev.leftOverlay, ...patch } }))
+                      }
+                      onUpdateRightOverlay={(patch) =>
+                        setFrame((prev) => ({ ...prev, rightOverlay: { ...prev.rightOverlay, ...patch } }))
+                      }
+                      onUpdateBackground={(patch) => setBackground((prev) => ({ ...prev, ...patch }))}
+                      onOpenFrameWindow={() => setFloatingWindow('frame')}
+                      onReturnToEditor={() => setLeftTab('media')}
+                    />
+                  )}
 
-            <main className="pro-center-stage" aria-label="Video preview window">
-              <VideoPreviewStage
-                clips={clips}
-                platform={platform}
-                quality={quality}
-                proxyQuality={proxyQuality}
-                activeTool={activeTool}
-                styleMode={styleMode}
-                activeVersionName={activeVersionName}
-                cropToFill={cropToFill}
-                enhancements={enhancements}
-                background={background}
-                frame={frame}
-                overlays={overlays}
-                videoOverlays={videoOverlays}
-                imageOverlays={imageOverlays}
-                motionGraphics={motionGraphics}
-                stickers={stickers}
-                captions={captions}
-                captionStyle={captionStyle}
-                customFonts={customFonts}
-                burnCaptions={burnCaptions}
-                sfxEvents={sfxEvents}
-                music={music}
-                energyCurve={energyCurve}
-                playheadSec={playheadSec}
-                selectedOverlayId={selectedOverlayId}
-                onSelectOverlay={setSelectedOverlayId}
-                onMoveTextOverlay={(id, x, y) =>
-                  setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, x, y } : o)))
-                }
-                onResizeTextOverlay={(id, delta) =>
-                  setOverlays((prev) =>
-                    prev.map((o) =>
-                      o.id === id ? { ...o, fontSize: Math.max(18, Math.min(64, o.fontSize + delta)) } : o
-                    )
-                  )
-                }
-                onMoveVideoOverlay={(id, x, y) =>
-                  setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, x, y } : v)))
-                }
-                onResizeVideoOverlay={(id, delta) =>
-                  setVideoOverlays((prev) =>
-                    prev.map((v) =>
-                      v.id === id ? { ...v, scale: Math.max(0.15, Math.min(0.95, v.scale + delta)) } : v
-                    )
-                  )
-                }
-                onMoveImageOverlay={(id, x, y) =>
-                  setImageOverlays((prev) => prev.map((img) => (img.id === id ? { ...img, x, y } : img)))
-                }
-                onResizeImageOverlay={(id, delta) =>
-                  setImageOverlays((prev) =>
-                    prev.map((img) =>
-                      img.id === id ? { ...img, scale: Math.max(0.12, Math.min(0.9, img.scale + delta)) } : img
-                    )
-                  )
-                }
-                onMoveSticker={(id, x, y) =>
-                  setStickers((prev) => prev.map((st) => (st.id === id ? { ...st, x, y } : st)))
-                }
-                onResizeSticker={(id, delta) =>
-                  setStickers((prev) =>
-                    prev.map((st) =>
-                      st.id === id ? { ...st, size: Math.max(24, Math.min(110, st.size + delta)) } : st
-                    )
-                  )
-                }
-                onMoveLogo={(x, y) =>
-                  setFrame((prev) => ({ ...prev, logoArea: { ...prev.logoArea, x, y } }))
-                }
-                onResizeLogo={(delta) =>
-                  setFrame((prev) => ({
-                    ...prev,
-                    logoArea: { ...prev.logoArea, size: Math.max(28, Math.min(130, prev.logoArea.size + delta)) }
-                  }))
-                }
-                onMoveWatermark={(x, y) =>
-                  setFrame((prev) => ({ ...prev, watermark: { ...prev.watermark, x, y } }))
-                }
-                onResizeWatermark={(delta) =>
-                  setFrame((prev) => ({
-                    ...prev,
-                    watermark: {
-                      ...prev.watermark,
-                      fontSize: Math.max(12, Math.min(44, prev.watermark.fontSize + delta))
+                  {leftTab === 'analytics' && (
+                    <AnalyticsPage
+                      user={user}
+                      refreshKey={analyticsRefreshKey}
+                      onRefresh={() => setAnalyticsRefreshKey((k) => k + 1)}
+                      onReturnToEditor={() => setLeftTab('media')}
+                    />
+                  )}
+
+                  {leftTab === 'admin' && (
+                    <AdminDashboardPage
+                      user={user}
+                      refreshKey={analyticsRefreshKey}
+                      onRefresh={() => setAnalyticsRefreshKey((k) => k + 1)}
+                      onReturnToEditor={() => setLeftTab('media')}
+                    />
+                  )}
+                </Suspense>
+              </main>
+            ) : (
+              <>
+                <div
+                  className="resize-handle-x"
+                  onPointerDown={startResizeLeftPane}
+                  title="Drag to resize left sidebar"
+                  role="separator"
+                  aria-orientation="vertical"
+                />
+
+                <main className="pro-center-stage" aria-label="Video preview window">
+                  <VideoPreviewStage
+                    clips={clips}
+                    platform={platform}
+                    quality={quality}
+                    proxyQuality={proxyQuality}
+                    activeTool={activeTool}
+                    styleMode={styleMode}
+                    activeVersionName={activeVersionName}
+                    cropToFill={cropToFill}
+                    enhancements={enhancements}
+                    background={background}
+                    frame={frame}
+                    overlays={overlays}
+                    videoOverlays={videoOverlays}
+                    imageOverlays={imageOverlays}
+                    motionGraphics={motionGraphics}
+                    stickers={stickers}
+                    captions={captions}
+                    captionStyle={captionStyle}
+                    customFonts={customFonts}
+                    burnCaptions={burnCaptions}
+                    sfxEvents={sfxEvents}
+                    music={music}
+                    energyCurve={energyCurve}
+                    playheadSec={playheadSec}
+                    selectedOverlayId={selectedOverlayId}
+                    selectedStageItem={selectedStageItem}
+                    onSelectStageItem={setSelectedStageItem}
+                    onRotateStageItem={handleRotateStageItem}
+                    onSelectOverlay={setSelectedOverlayId}
+                    onMoveTextOverlay={(id, x, y) =>
+                      setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, x, y } : o)))
                     }
-                  }))
-                }
-                onMoveSideOverlay={(side, x, y) =>
-                  setFrame((prev) =>
-                    side === 'left'
-                      ? { ...prev, leftOverlay: { ...prev.leftOverlay, x, y } }
-                      : { ...prev, rightOverlay: { ...prev.rightOverlay, x, y } }
-                  )
-                }
-                onResizeSideOverlay={(side, delta) =>
-                  setFrame((prev) =>
-                    side === 'left'
-                      ? {
-                          ...prev,
-                          leftOverlay: {
-                            ...prev.leftOverlay,
-                            scale: Math.max(0.6, Math.min(2, (prev.leftOverlay.scale ?? 1) + delta))
-                          }
+                    onResizeTextOverlay={(id, delta) =>
+                      setOverlays((prev) =>
+                        prev.map((o) =>
+                          o.id === id ? { ...o, fontSize: Math.max(18, Math.min(64, o.fontSize + delta)) } : o
+                        )
+                      )
+                    }
+                    onMoveVideoOverlay={(id, x, y) =>
+                      setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, x, y } : v)))
+                    }
+                    onResizeVideoOverlay={(id, delta) =>
+                      setVideoOverlays((prev) =>
+                        prev.map((v) =>
+                          v.id === id ? { ...v, scale: Math.max(0.15, Math.min(0.95, v.scale + delta)) } : v
+                        )
+                      )
+                    }
+                    onMoveImageOverlay={(id, x, y) =>
+                      setImageOverlays((prev) => prev.map((img) => (img.id === id ? { ...img, x, y } : img)))
+                    }
+                    onResizeImageOverlay={(id, delta) =>
+                      setImageOverlays((prev) =>
+                        prev.map((img) =>
+                          img.id === id ? { ...img, scale: Math.max(0.12, Math.min(0.9, img.scale + delta)) } : img
+                        )
+                      )
+                    }
+                    onMoveSticker={(id, x, y) =>
+                      setStickers((prev) => prev.map((st) => (st.id === id ? { ...st, x, y } : st)))
+                    }
+                    onResizeSticker={(id, delta) =>
+                      setStickers((prev) =>
+                        prev.map((st) =>
+                          st.id === id ? { ...st, size: Math.max(24, Math.min(110, st.size + delta)) } : st
+                        )
+                      )
+                    }
+                    onMoveLogo={(x, y) =>
+                      setFrame((prev) => ({ ...prev, logoArea: { ...prev.logoArea, x, y } }))
+                    }
+                    onResizeLogo={(delta) =>
+                      setFrame((prev) => ({
+                        ...prev,
+                        logoArea: { ...prev.logoArea, size: Math.max(28, Math.min(130, prev.logoArea.size + delta)) }
+                      }))
+                    }
+                    onMoveWatermark={(x, y) =>
+                      setFrame((prev) => ({ ...prev, watermark: { ...prev.watermark, x, y } }))
+                    }
+                    onResizeWatermark={(delta) =>
+                      setFrame((prev) => ({
+                        ...prev,
+                        watermark: {
+                          ...prev.watermark,
+                          fontSize: Math.max(12, Math.min(44, prev.watermark.fontSize + delta))
                         }
-                      : {
-                          ...prev,
-                          rightOverlay: {
-                            ...prev.rightOverlay,
-                            scale: Math.max(0.6, Math.min(2, (prev.rightOverlay.scale ?? 1) + delta))
-                          }
-                        }
-                  )
-                }
-                onMoveBanner={(pos, offsetY) =>
-                  setFrame((prev) =>
-                    pos === 'top'
-                      ? { ...prev, topBanner: { ...prev.topBanner, offsetY } }
-                      : { ...prev, bottomBanner: { ...prev.bottomBanner, offsetY } }
-                  )
-                }
-                onResizeBanner={(pos, dir) =>
-                  setFrame((prev) =>
-                    pos === 'top'
-                      ? {
-                          ...prev,
-                          topBanner: {
-                            ...prev.topBanner,
-                            fontSize: Math.max(18, Math.min(52, prev.topBanner.fontSize + dir * 2)),
-                            heightScale: Math.max(0.7, Math.min(1.8, (prev.topBanner.heightScale ?? 1) + dir * 0.1))
-                          }
-                        }
-                      : {
-                          ...prev,
-                          bottomBanner: {
-                            ...prev.bottomBanner,
-                            fontSize: Math.max(18, Math.min(52, prev.bottomBanner.fontSize + dir * 2)),
-                            heightScale: Math.max(
-                              0.7,
-                              Math.min(1.8, (prev.bottomBanner.heightScale ?? 1) + dir * 0.1)
-                            )
-                          }
-                        }
-                  )
-                }
-                onMoveVideoArea={(videoOffsetX, videoOffsetY) =>
-                  setBackground((prev) => ({ ...prev, videoOffsetX, videoOffsetY }))
-                }
-                onResizeVideoArea={(delta) =>
-                  setBackground((prev) => ({
-                    ...prev,
-                    videoScale: Math.max(0.4, Math.min(1, Number((prev.videoScale + delta).toFixed(2))))
-                  }))
-                }
-                onPlayheadChange={setPlayheadSec}
-                onSplitAtPlayhead={handleSplitAtPlayhead}
-                onToggleCropToFill={() => setCropToFill((c) => !c)}
-                onAutoReframe={handleAutoReframe}
-                onOpenFrameDesigner={() => setFloatingWindow('frame')}
-              />
-            </main>
+                      }))
+                    }
+                    onMoveSideOverlay={(side, x, y) =>
+                      setFrame((prev) =>
+                        side === 'left'
+                          ? { ...prev, leftOverlay: { ...prev.leftOverlay, x, y } }
+                          : { ...prev, rightOverlay: { ...prev.rightOverlay, x, y } }
+                      )
+                    }
+                    onResizeSideOverlay={(side, delta) =>
+                      setFrame((prev) =>
+                        side === 'left'
+                          ? {
+                              ...prev,
+                              leftOverlay: {
+                                ...prev.leftOverlay,
+                                scale: Math.max(0.6, Math.min(2, (prev.leftOverlay.scale ?? 1) + delta))
+                              }
+                            }
+                          : {
+                              ...prev,
+                              rightOverlay: {
+                                ...prev.rightOverlay,
+                                scale: Math.max(0.6, Math.min(2, (prev.rightOverlay.scale ?? 1) + delta))
+                              }
+                            }
+                      )
+                    }
+                    onMoveBanner={(pos, offsetY) =>
+                      setFrame((prev) =>
+                        pos === 'top'
+                          ? { ...prev, topBanner: { ...prev.topBanner, offsetY } }
+                          : { ...prev, bottomBanner: { ...prev.bottomBanner, offsetY } }
+                      )
+                    }
+                    onResizeBanner={(pos, dir) =>
+                      setFrame((prev) =>
+                        pos === 'top'
+                          ? {
+                              ...prev,
+                              topBanner: {
+                                ...prev.topBanner,
+                                fontSize: Math.max(18, Math.min(52, prev.topBanner.fontSize + dir * 2)),
+                                heightScale: Math.max(0.7, Math.min(1.8, (prev.topBanner.heightScale ?? 1) + dir * 0.1))
+                              }
+                            }
+                          : {
+                              ...prev,
+                              bottomBanner: {
+                                ...prev.bottomBanner,
+                                fontSize: Math.max(18, Math.min(52, prev.bottomBanner.fontSize + dir * 2)),
+                                heightScale: Math.max(
+                                  0.7,
+                                  Math.min(1.8, (prev.bottomBanner.heightScale ?? 1) + dir * 0.1)
+                                )
+                              }
+                            }
+                      )
+                    }
+                    onMoveVideoArea={(videoOffsetX, videoOffsetY) =>
+                      setBackground((prev) => ({ ...prev, videoOffsetX, videoOffsetY }))
+                    }
+                    onResizeVideoArea={(delta) =>
+                      setBackground((prev) => ({
+                        ...prev,
+                        videoScale: Math.max(0.4, Math.min(1, Number((prev.videoScale + delta).toFixed(2))))
+                      }))
+                    }
+                    onPlayheadChange={setPlayheadSec}
+                    onSplitAtPlayhead={handleSplitAtPlayhead}
+                    onToggleCropToFill={() => setCropToFill((c) => !c)}
+                    onAutoReframe={handleAutoReframe}
+                    onOpenFrameDesigner={() => setFloatingWindow('frame')}
+                  />
+                </main>
+
+                <div
+                  className="resize-handle-x"
+                  onPointerDown={startResizeRightPane}
+                  title="Drag to resize right inspector"
+                  role="separator"
+                  aria-orientation="vertical"
+                />
+
+                <aside className="pro-right-pane" aria-label="Inspector properties panel">
+                  <RightInspectorPanel
+                    activeTab={rightTab}
+                    onSelectTab={setRightTab}
+                    selectedStageItem={selectedStageItem}
+                    onClearStageSelection={() => setSelectedStageItem(null)}
+                    clips={clips}
+                    selectedClip={selectedClipObj}
+                    cropToFill={cropToFill}
+                    enhancements={enhancements}
+                    frame={frame}
+                    background={background}
+                    overlays={overlays}
+                    imageOverlays={imageOverlays}
+                    videoOverlays={videoOverlays}
+                    stickers={stickers}
+                    music={music}
+                    headlineLanguage={headlineLanguage}
+                    captionStyle={captionStyle}
+                    customFonts={customFonts}
+                    burnCaptions={burnCaptions}
+                    isGeneratingCaptions={isGeneratingCaptions}
+                    onToggleCropToFill={() => setCropToFill((c) => !c)}
+                    onAutoReframe={handleAutoReframe}
+                    onUpdateClip={handleUpdateClip}
+                    onUpdateEnhancements={(patch) => setEnhancements((prev) => ({ ...prev, ...patch }))}
+                    onEnhanceAllClips={handleEnhanceAllClips}
+                    onUpdateFrame={(patch) => setFrame((prev) => ({ ...prev, ...patch }))}
+                    onUpdateTopBanner={(patch) =>
+                      setFrame((prev) => ({ ...prev, topBanner: { ...prev.topBanner, ...patch } }))
+                    }
+                    onUpdateBottomBanner={(patch) =>
+                      setFrame((prev) => ({ ...prev, bottomBanner: { ...prev.bottomBanner, ...patch } }))
+                    }
+                    onUpdateLeftOverlay={(patch) =>
+                      setFrame((prev) => ({ ...prev, leftOverlay: { ...prev.leftOverlay, ...patch } }))
+                    }
+                    onUpdateRightOverlay={(patch) =>
+                      setFrame((prev) => ({ ...prev, rightOverlay: { ...prev.rightOverlay, ...patch } }))
+                    }
+                    onUpdateBackground={(patch) => setBackground((prev) => ({ ...prev, ...patch }))}
+                    onUpdateTextOverlay={(id, patch) =>
+                      setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)))
+                    }
+                    onRemoveTextOverlay={(id) =>
+                      setOverlays((prev) => prev.filter((o) => o.id !== id))
+                    }
+                    onUpdateImageOverlay={(id, patch) =>
+                      setImageOverlays((prev) => prev.map((img) => (img.id === id ? { ...img, ...patch } : img)))
+                    }
+                    onRemoveImageOverlay={(id) =>
+                      setImageOverlays((prev) => prev.filter((img) => img.id !== id))
+                    }
+                    onUpdateVideoOverlay={(id, patch) =>
+                      setVideoOverlays((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch } : v)))
+                    }
+                    onRemoveVideoOverlay={(id) =>
+                      setVideoOverlays((prev) => prev.filter((v) => v.id !== id))
+                    }
+                    onUpdateSticker={(id, patch) =>
+                      setStickers((prev) => prev.map((st) => (st.id === id ? { ...st, ...patch } : st)))
+                    }
+                    onRemoveSticker={(id) =>
+                      setStickers((prev) => prev.filter((st) => st.id !== id))
+                    }
+                    onUpdateMusic={(patch) =>
+                      setMusic((prev) => (prev ? { ...prev, ...patch } : null))
+                    }
+                    onSetMusic={setMusic}
+                    onAutoBeatSync={handleAutoBeatSync}
+                    onSelectLanguage={setHeadlineLanguage}
+                    onUpdateCaptionStyle={(patch) => setCaptionStyle((prev) => ({ ...prev, ...patch }))}
+                    onToggleBurnCaptions={() => setBurnCaptions((b) => !b)}
+                    onGenerateAiCaptions={() => handleGenerateCaptions()}
+                    onOpenMusicStudio={() => setLeftTab('music')}
+                  />
+                </aside>
+              </>
+            )}
           </div>
 
-          <div
-            className="resize-handle-y"
-            onPointerDown={startResizeTimeline}
-            title="Drag to resize timeline height"
-            role="separator"
-            aria-orientation="horizontal"
-          />
+          {!isFullWorkspaceTab && (
+            <>
+              <div
+                className="resize-handle-y"
+                onPointerDown={startResizeTimeline}
+                title="Drag to resize timeline height"
+                role="separator"
+                aria-orientation="horizontal"
+              />
 
-          {/* Bottom Premiere Pro 6-Track Virtualized Timeline */}
-          <section className="pro-bottom-timeline" aria-label="Multi-track timeline">
-            <ProTimeline
-              clips={clips}
-              videoOverlays={videoOverlays}
-              imageOverlays={imageOverlays}
-              overlays={overlays}
-              stickers={stickers}
-              motionGraphics={motionGraphics}
-              captions={captions}
-              music={music}
-              sfxEvents={sfxEvents}
-              enhancements={enhancements}
-              playheadSec={playheadSec}
-              totalDurationSec={totalDurationSec}
-              selectedClipId={selectedClipId}
-              selectedClipIds={selectedClipIds}
-              multiSelectMode={multiSelectMode}
-              activeTool={activeTool}
-              snapEnabled={snapEnabled}
-              timelineZoom={timelineZoom}
-              hasClipboard={Boolean(clipboardClip)}
-              onSeek={setPlayheadSec}
-              onSelectClip={handleSelectClip}
-              onSetTool={setActiveTool}
-              onToggleMultiSelect={() => setMultiSelectMode((m) => !m)}
-              onToggleSnap={() => setSnapEnabled((s) => !s)}
-              onChangeZoom={setTimelineZoom}
-              onSplitAtPlayhead={handleSplitAtPlayhead}
-              onSplitClipAtTime={handleSplitClipAtTime}
-              onRippleDelete={handleRippleDelete}
-              onCopySelected={handleCopySelected}
-              onPasteClipboard={handlePasteClipboard}
-              onDuplicateSelected={() => handleDuplicateClip()}
-              onJumpLeftTab={setLeftTab}
-              onAutoCaptions={() => handleGenerateCaptions()}
-              onAutoCutSilence={handleAutoCutSilence}
-              onAutoBeatSync={handleAutoBeatSync}
-              onAutoHighlights={handleRunHighlights}
-              onAutoReframe={handleAutoReframe}
-            />
-          </section>
+              {/* Bottom Premiere Pro 6-Track Virtualized Timeline */}
+              <section className="pro-bottom-timeline" aria-label="Multi-track timeline">
+                <ProTimeline
+                  clips={clips}
+                  videoOverlays={videoOverlays}
+                  imageOverlays={imageOverlays}
+                  overlays={overlays}
+                  stickers={stickers}
+                  motionGraphics={motionGraphics}
+                  captions={captions}
+                  music={music}
+                  sfxEvents={sfxEvents}
+                  enhancements={enhancements}
+                  playheadSec={playheadSec}
+                  totalDurationSec={totalDurationSec}
+                  selectedClipId={selectedClipId}
+                  selectedClipIds={selectedClipIds}
+                  multiSelectMode={multiSelectMode}
+                  activeTool={activeTool}
+                  snapEnabled={snapEnabled}
+                  timelineZoom={timelineZoom}
+                  hasClipboard={Boolean(clipboardClip)}
+                  onSeek={setPlayheadSec}
+                  onSelectClip={handleSelectClip}
+                  onSetTool={setActiveTool}
+                  onToggleMultiSelect={() => setMultiSelectMode((m) => !m)}
+                  onToggleSnap={() => setSnapEnabled((s) => !s)}
+                  onChangeZoom={setTimelineZoom}
+                  onSplitAtPlayhead={handleSplitAtPlayhead}
+                  onSplitClipAtTime={handleSplitClipAtTime}
+                  onRippleDelete={handleRippleDelete}
+                  onCopySelected={handleCopySelected}
+                  onPasteClipboard={handlePasteClipboard}
+                  onDuplicateSelected={() => handleDuplicateClip()}
+                  onJumpLeftTab={setLeftTab}
+                  onAutoCaptions={() => handleGenerateCaptions()}
+                  onAutoCutSilence={handleAutoCutSilence}
+                  onAutoBeatSync={handleAutoBeatSync}
+                  onAutoHighlights={handleRunHighlights}
+                  onAutoReframe={handleAutoReframe}
+                />
+              </section>
+            </>
+          )}
         </div>
       ) : (
         <div className="pro-workspace-scroll">
@@ -1951,41 +2357,6 @@ export function App() {
               </div>
             }
           >
-            {workspaceView === 'templates' && (
-              <TemplatesPage
-                clipCount={clips.length}
-                isAutoBuilding={isAutoEditing}
-                isImporting={isImporting}
-                selectedTemplateId={selectedTemplateId}
-                savedTemplates={savedTemplates}
-                customFonts={customFonts}
-                frame={frame}
-                background={background}
-                onUploadFiles={handleUploadFiles}
-                onAutoBuildTemplateCount={handleAutoBuildTemplateCount}
-                onSelectTemplate={handleSelectTemplate}
-                onApplySavedTemplate={handleApplySavedTemplate}
-                onSaveCustomTemplate={handleSaveCustomTemplate}
-                onDeleteCustomTemplate={handleDeleteCustomTemplate}
-                onUpdateFrame={(patch) => setFrame((prev) => ({ ...prev, ...patch }))}
-                onUpdateTopBanner={(patch) =>
-                  setFrame((prev) => ({ ...prev, topBanner: { ...prev.topBanner, ...patch } }))
-                }
-                onUpdateBottomBanner={(patch) =>
-                  setFrame((prev) => ({ ...prev, bottomBanner: { ...prev.bottomBanner, ...patch } }))
-                }
-                onUpdateLeftOverlay={(patch) =>
-                  setFrame((prev) => ({ ...prev, leftOverlay: { ...prev.leftOverlay, ...patch } }))
-                }
-                onUpdateRightOverlay={(patch) =>
-                  setFrame((prev) => ({ ...prev, rightOverlay: { ...prev.rightOverlay, ...patch } }))
-                }
-                onUpdateBackground={(patch) => setBackground((prev) => ({ ...prev, ...patch }))}
-                onOpenFrameWindow={() => setFloatingWindow('frame')}
-                onReturnToEditor={() => setWorkspaceView('editor')}
-              />
-            )}
-
             {workspaceView === 'export' && (
               <div style={{ maxWidth: 1120, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

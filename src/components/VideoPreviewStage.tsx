@@ -9,6 +9,8 @@ import {
   Move,
   Pause,
   Play,
+  RotateCcw,
+  RotateCw,
   ScanFace,
   Scissors,
   SkipBack,
@@ -97,6 +99,9 @@ interface VideoPreviewStageProps {
   energyCurve: EnergyPoint[];
   playheadSec: number;
   selectedOverlayId: string | null;
+  selectedStageItem?: StageSelectedItem | null;
+  onSelectStageItem?: (item: StageSelectedItem | null) => void;
+  onRotateStageItem?: (item: StageSelectedItem, deltaDeg: number) => void;
   onSelectOverlay: (id: string | null) => void;
   onMoveTextOverlay: (id: string, x: number, y: number) => void;
   onResizeTextOverlay: (id: string, delta: number) => void;
@@ -149,6 +154,9 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   energyCurve,
   playheadSec,
   selectedOverlayId,
+  selectedStageItem,
+  onSelectStageItem,
+  onRotateStageItem,
   onSelectOverlay,
   onMoveTextOverlay,
   onResizeTextOverlay,
@@ -188,7 +196,13 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   const dragStartOriginRef = useRef<{ ox: number; oy: number }>({ ox: 0, oy: 0 });
   const didDragMoveRef = useRef(false);
 
-  const [selectedItem, setSelectedItem] = useState<StageSelectedItem | null>(null);
+  const [internalSelectedItem, setInternalSelectedItem] = useState<StageSelectedItem | null>(null);
+  const selectedItem = selectedStageItem !== undefined ? selectedStageItem : internalSelectedItem;
+  const setSelectedItem = (item: StageSelectedItem | null) => {
+    setInternalSelectedItem(item);
+    onSelectStageItem?.(item);
+  };
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [previewMuted, setPreviewMuted] = useState(false);
 
@@ -499,6 +513,10 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
           activeCap
         );
         audio.volume = muted ? 0 : Math.min(1, Math.max(0, vol));
+        const targetRate = Math.max(0.65, Math.min(1.4, s.music.playbackRate || 1));
+        if (Math.abs(audio.playbackRate - targetRate) > 0.03) {
+          audio.playbackRate = targetRate;
+        }
         if (playing) {
           if (audio.paused) audio.play().catch(() => undefined);
         } else if (!audio.paused) {
@@ -973,11 +991,33 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
               >
                 <Maximize2 size={10} /> Bigger
               </button>
+              {onRotateStageItem && selectedItem && (
+                <>
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => onRotateStageItem(selectedItem, -15)}
+                    style={{ minHeight: 24, padding: '2px 7px', fontSize: 11 }}
+                    title="Rotate left 15°"
+                  >
+                    <RotateCcw size={10} /> -15°
+                  </button>
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => onRotateStageItem(selectedItem, 15)}
+                    style={{ minHeight: 24, padding: '2px 7px', fontSize: 11 }}
+                    title="Rotate right 15°"
+                  >
+                    <RotateCw size={10} /> +15°
+                  </button>
+                </>
+              )}
             </>
           ) : (
             <span style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
               <Move size={11} style={{ color: 'var(--cyan)' }} />
-              Click or drag Video, Banners, Logo, Text, or PNGs directly in preview
+              Click, drag, resize or rotate Video, Banners, Logo, Text, or PNGs in preview
             </span>
           )}
         </div>

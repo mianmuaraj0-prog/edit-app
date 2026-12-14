@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
+  CheckCircle2,
   Film,
   Frame,
   LayoutTemplate,
@@ -18,6 +19,7 @@ import {
   HeadlineBannerConfig,
   REEL_TEMPLATES,
   ReelTemplateId,
+  ReelTemplateSpec,
   SavedReelTemplate,
   SideOverlaySlotConfig,
   TemplateClipCount
@@ -62,6 +64,19 @@ const CLIP_COUNT_PRESETS: Array<{
   { count: 50, title: '50 Clips Hypercut', desc: 'Ultra-fast 50-slot visual montage automatically sliced from your footage', badge: 'Max Cut' }
 ];
 
+type CategoryFilter = 'All' | ReelTemplateSpec['category'];
+
+const CATEGORIES: CategoryFilter[] = [
+  'All',
+  'Islamic',
+  'News',
+  'Podcast',
+  'Motivational',
+  'Sports',
+  'Business',
+  'Social'
+];
+
 export const TemplatesPage: React.FC<TemplatesPageProps> = ({
   clipCount,
   isAutoBuilding,
@@ -87,8 +102,14 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
   onReturnToEditor
 }) => {
   const [selectedCount, setSelectedCount] = useState<TemplateClipCount>(5);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('All');
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const activeTpl = REEL_TEMPLATES.find((t) => t.id === selectedTemplateId) || REEL_TEMPLATES[0];
+
+  const filteredTemplates =
+    categoryFilter === 'All'
+      ? REEL_TEMPLATES
+      : REEL_TEMPLATES.filter((t) => t.category === categoryFilter);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 1380, margin: '0 auto', width: '100%' }}>
@@ -113,10 +134,10 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
           <div>
             <h2 style={{ fontSize: 19, display: 'flex', alignItems: 'center', gap: 8 }}>
               <LayoutTemplate size={18} style={{ color: 'var(--coral)' }} />
-              Smart Multi-Clip Reel Templates
+              Mega Template Studio ({REEL_TEMPLATES.length} Styles · 1–50 Clips)
             </h2>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Pick 1 to 50 clip pacing + style template — AI automatically cuts, beat-aligns, adds transitions &amp; music
+              Pick a category template and clip pacing — AI automatically cuts, beat-aligns, adds banners, captions &amp; music
             </div>
           </div>
         </div>
@@ -140,12 +161,78 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
         </div>
       </div>
 
-      {/* Step 1: Clip Count Preset Cards (1, 2, 5, 10, 20, 50 Clips) */}
+      {/* Step 1: 13 Mega Templates Browser */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Sparkles size={16} style={{ color: 'var(--coral)' }} />
+            <h3 style={{ fontSize: 16 }}>1. Pick Creator Template ({filteredTemplates.length})</h3>
+          </div>
+          <div className="wrap-row" style={{ gap: 5 }}>
+            {CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                className={`chip indigo ${categoryFilter === cat ? 'active' : ''}`}
+                onClick={() => setCategoryFilter(cat)}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 9 }}>
+          {filteredTemplates.map((tpl) => {
+            const active = tpl.id === selectedTemplateId;
+            return (
+              <div
+                key={tpl.id}
+                onClick={() => onSelectTemplate(tpl.id)}
+                style={{
+                  padding: '12px',
+                  borderRadius: 13,
+                  background: active ? 'rgba(255, 94, 58, 0.12)' : 'var(--surface-2)',
+                  border: active ? `2px solid ${tpl.accent}` : '1px solid var(--border)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontWeight: 800, fontSize: 14, color: 'var(--text)' }}>{tpl.label}</span>
+                  <span className="badge" style={{ color: tpl.accent, border: `1px solid ${tpl.accent}44` }}>
+                    {tpl.category}
+                  </span>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.4, flex: 1 }}>
+                  {tpl.description}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
+                  <span style={{ fontSize: 10.5, color: 'var(--cyan)' }}>
+                    {tpl.recommendedPlatform.toUpperCase()} · {tpl.recommendedStyle}
+                  </span>
+                  {active ? (
+                    <span className="badge safe">
+                      <CheckCircle2 size={11} /> Selected
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: 11, color: 'var(--indigo)', fontWeight: 600 }}>Apply →</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Step 2: Clip Count Preset Cards (1, 2, 5, 10, 20, 50 Clips) */}
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Film size={16} style={{ color: 'var(--indigo)' }} />
-            <h3 style={{ fontSize: 16 }}>1. Choose Clip Count Preset</h3>
+            <h3 style={{ fontSize: 16 }}>2. Choose Auto-Reel Clip Count (1 to 50 Clips)</h3>
           </div>
           <span className="badge" style={{ color: 'var(--cyan)' }}>
             Selected: {selectedCount} {selectedCount === 1 ? 'Clip' : 'Clips'} · Style: {activeTpl.label}
@@ -241,7 +328,7 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
         </div>
       </div>
 
-      {/* Step 2: Built-In Style & Custom Frame Templates */}
+      {/* Step 3: Custom Saved Frame Templates */}
       <FrameSystemPanel
         section="templates"
         selectedTemplateId={selectedTemplateId}
@@ -267,7 +354,7 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
           Every template automatically matches BPM beat cuts, royalty-free music, and Urdu/English headlines.
         </div>
         <button type="button" className="btn btn-secondary" onClick={onReturnToEditor}>
-          <Sparkles size={14} /> Go to Studio Timeline
+          <Sparkles size={14} /> Open in Studio Editor
         </button>
       </div>
     </div>

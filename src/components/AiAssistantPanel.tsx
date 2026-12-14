@@ -9,14 +9,16 @@ interface AiAssistantPanelProps {
 }
 
 const QUICK_COMMANDS = [
-  'Islamic reel banao',
-  'Funny reel banao',
-  'Breaking news style reel banao',
-  'Red frame lagao',
-  'Bottom banner bara karo',
+  'Islamic reel bana do',
+  'Funny reel bana do',
+  'Breaking news reel bana do',
+  'TikTok viral video bana do',
+  'red banner bara karo',
+  'caption yellow kar do',
+  'music slow kar do',
+  'Islamic style laga do',
   'Auto captions Urdu mein banao',
-  'Pakistan cricket visuals lagao',
-  'Video chhota karo'
+  'Pakistan cricket visuals lagao'
 ];
 
 export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({

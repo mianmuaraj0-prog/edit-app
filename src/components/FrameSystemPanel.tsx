@@ -465,7 +465,7 @@ export const FrameSystemPanel: React.FC<FrameSystemPanelProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <LayoutTemplate size={16} style={{ color: 'var(--coral)' }} />
-                <h3 style={{ fontSize: 15 }}>8 Built-In Reel Templates</h3>
+                <h3 style={{ fontSize: 15 }}>13 Mega Reel Templates</h3>
               </div>
               <span className="badge">{REEL_TEMPLATES.length}</span>
             </div>

@@ -6,13 +6,20 @@ export type SpeedRampPreset = 'none' | 'hero_ramp' | 'flash_burst' | 'slow_mo' |
 export type TemplateClipCount = 1 | 2 | 5 | 10 | 20 | 50;
 export type LeftPanelTab =
   | 'media'
-  | 'audio'
-  | 'captions'
   | 'templates'
-  | 'effects'
   | 'transitions'
-  | 'stickers'
-  | 'assistant';
+  | 'effects'
+  | 'captions'
+  | 'music'
+  | 'voice'
+  | 'frames'
+  | 'overlays'
+  | 'brand_kit'
+  | 'assistant'
+  | 'analytics'
+  | 'admin';
+
+export type RightInspectorTab = 'properties' | 'effects' | 'audio' | 'captions';
 
 export interface PlatformSpec {
   id: TargetPlatform;
@@ -125,6 +132,11 @@ export type ReelTemplateId =
   | 'breaking_news'
   | 'political_news'
   | 'podcast'
+  | 'motivational'
+  | 'sports'
+  | 'cricket'
+  | 'football'
+  | 'business'
   | 'youtube_shorts'
   | 'facebook_reels'
   | 'instagram_reels'
@@ -239,6 +251,7 @@ export interface BackgroundConfig {
   videoHeightScale?: number; // height multiplier 0.35..1.05
   videoOffsetX?: number; // -0.35..0.35
   videoOffsetY: number; // -0.35..0.35
+  videoRotation?: number; // -180..180 deg
   videoCornerRadius: number;
   videoBorderColor: string;
   videoBorderWidth: number;
@@ -260,6 +273,7 @@ export interface HeadlineBannerConfig {
   heightScale?: number; // 0.7..1.8
   fullWidthStretch?: boolean;
   offsetY?: number; // -0.06..0.15
+  rotation?: number; // -45..45 deg
 }
 
 export interface SideOverlaySlotConfig {
@@ -276,6 +290,7 @@ export interface SideOverlaySlotConfig {
   x?: number; // 0.08..0.92
   y: number; // 0.15..0.85
   scale?: number; // 0.6..2.0
+  rotation?: number; // -180..180 deg
 }
 
 export interface LogoAreaConfig {
@@ -288,6 +303,7 @@ export interface LogoAreaConfig {
   opacity: number;
   bgColor: string;
   textColor: string;
+  rotation?: number; // -180..180 deg
 }
 
 export interface WatermarkConfig {
@@ -299,6 +315,7 @@ export interface WatermarkConfig {
   fontSize: number;
   color: string;
   opacity: number;
+  rotation?: number; // -180..180 deg
 }
 
 export interface FrameSystemConfig {
@@ -469,6 +486,7 @@ export interface VideoOverlayClip {
   y: number;
   scale: number; // 0.2..0.95
   opacity: number;
+  rotation?: number; // -180..180 deg
   muted: boolean;
   chromaKey: ChromaKeySettings;
 }
@@ -483,6 +501,7 @@ export interface ImageOverlay {
   y: number;
   scale: number;
   opacity: number;
+  rotation?: number; // -180..180 deg
   topicTag?: string;
 }
 
@@ -520,7 +539,7 @@ export interface TopicVisualSuggestion {
 export interface ReelTemplateSpec {
   id: ReelTemplateId;
   label: string;
-  category: 'Islamic' | 'News' | 'Podcast' | 'Social';
+  category: 'Islamic' | 'News' | 'Podcast' | 'Motivational' | 'Sports' | 'Business' | 'Social';
   description: string;
   recommendedStyle: EditorStyleMode;
   recommendedPlatform: TargetPlatform;
@@ -1195,6 +1214,422 @@ export const REEL_TEMPLATES: ReelTemplateSpec[] = [
       videoBorderColor: '#2ad4e8',
       videoBorderWidth: 2
     }
+  },
+  {
+    id: 'motivational',
+    label: 'Motivational',
+    category: 'Motivational',
+    description: 'Amber-gold cinematic typography for mindset, hustle & inspiration reels',
+    recommendedStyle: 'cinematic',
+    recommendedPlatform: 'reels',
+    accent: '#f5b731',
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'MINDSET SHIFT',
+        text: 'DISCIPLINE BEATS TALENT EVERY DAY',
+        bgColor: '#1c1408',
+        textColor: '#fef3c7',
+        accentColor: '#f5b731',
+        fontFamily: 'news_condensed',
+        fontSize: 34,
+        strokeColor: '#000000',
+        strokeWidth: 3,
+        shadowBlur: 10,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: true,
+        tag: 'DAILY FOCUS',
+        text: 'خاموشی سے محنت کریں • Let Success Speak',
+        bgColor: '#0f1117',
+        textColor: '#fde68a',
+        accentColor: '#f5b731',
+        fontFamily: 'urdu',
+        fontSize: 22,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 6,
+        tickerScroll: false
+      },
+      leftOverlay: {
+        ...DEFAULT_SIDE_LEFT,
+        enabled: true,
+        text: '🔥 MINDSET',
+        bgColor: 'rgba(180, 83, 9, 0.9)',
+        textColor: '#fef3c7'
+      },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: false,
+        text: 'RISE',
+        imageUrl: null,
+        x: 0.86,
+        y: 0.14,
+        size: 50,
+        opacity: 0.9,
+        bgColor: '#b45309',
+        textColor: '#ffffff'
+      },
+      watermark: {
+        enabled: true,
+        text: '@MindsetStudio',
+        x: 0.5,
+        y: 0.84,
+        fontSize: 16,
+        color: '#fde68a',
+        opacity: 0.65
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
+    },
+    background: {
+      mode: 'gradient',
+      solidColor: '#120f08',
+      gradientStart: '#451a03',
+      gradientEnd: '#090b10',
+      gradientAngle: 170,
+      imageUrl: null,
+      videoScale: 0.92,
+      videoOffsetY: 0,
+      videoCornerRadius: 18,
+      videoBorderColor: '#f5b731',
+      videoBorderWidth: 3
+    }
+  },
+  {
+    id: 'sports',
+    label: 'Sports',
+    category: 'Sports',
+    description: 'High-impact arena frame with speed lines, score badges & punch zoom',
+    recommendedStyle: 'gaming',
+    recommendedPlatform: 'reels',
+    accent: '#ff5e3a',
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'SPORTS ARENA',
+        text: 'UNBELIEVABLE MATCH MOMENT ⚡',
+        bgColor: '#0f172a',
+        textColor: '#ffffff',
+        accentColor: '#ff5e3a',
+        fontFamily: 'news_condensed',
+        fontSize: 35,
+        strokeColor: '#000000',
+        strokeWidth: 3,
+        shadowBlur: 10,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: true,
+        tag: 'HIGHLIGHTS',
+        text: 'Full Action Replay • Follow For Daily Sports Clips',
+        bgColor: '#111827',
+        textColor: '#f8fafc',
+        accentColor: '#2ad4e8',
+        fontFamily: 'english_bold',
+        fontSize: 21,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 5,
+        tickerScroll: false
+      },
+      leftOverlay: {
+        ...DEFAULT_SIDE_LEFT,
+        enabled: true,
+        text: '🏆 SPORTS',
+        bgColor: '#ea580c',
+        textColor: '#ffffff'
+      },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: false,
+        text: 'PRO',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 50,
+        opacity: 0.9,
+        bgColor: '#ea580c',
+        textColor: '#ffffff'
+      },
+      watermark: {
+        enabled: true,
+        text: '@SportsArenaHD',
+        x: 0.5,
+        y: 0.84,
+        fontSize: 16,
+        color: '#ffffff',
+        opacity: 0.65
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
+    },
+    background: {
+      mode: 'gradient',
+      solidColor: '#0b101b',
+      gradientStart: '#1e293b',
+      gradientEnd: '#090b10',
+      gradientAngle: 165,
+      imageUrl: null,
+      videoScale: 0.92,
+      videoOffsetY: 0,
+      videoCornerRadius: 16,
+      videoBorderColor: '#ff5e3a',
+      videoBorderWidth: 3
+    }
+  },
+  {
+    id: 'cricket',
+    label: 'Cricket',
+    category: 'Sports',
+    description: 'Green-pitch & scoreboard jacket built for Pakistan/World Cricket reels',
+    recommendedStyle: 'business',
+    recommendedPlatform: 'reels',
+    accent: '#18d69b',
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'CRICKET DESK 🏏',
+        text: 'بڑا میچ • شاندار شاٹ یا وکٹ؟',
+        bgColor: '#064e3b',
+        textColor: '#ffffff',
+        accentColor: '#facc15',
+        fontFamily: 'urdu',
+        fontSize: 31,
+        strokeColor: '#022c22',
+        strokeWidth: 3,
+        shadowBlur: 8,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: true,
+        tag: 'MATCH REPORT',
+        text: 'کرکٹ کی تمام تازہ خبریں اور تجزیہ • Subscribe Now',
+        bgColor: '#0f172a',
+        textColor: '#a7f3d0',
+        accentColor: '#18d69b',
+        fontFamily: 'urdu',
+        fontSize: 22,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 4,
+        tickerScroll: true
+      },
+      leftOverlay: {
+        ...DEFAULT_SIDE_LEFT,
+        enabled: true,
+        text: '🏏 LIVE',
+        bgColor: '#059669',
+        textColor: '#ffffff'
+      },
+      rightOverlay: {
+        ...DEFAULT_SIDE_RIGHT,
+        enabled: true,
+        text: 'CRICKET HD',
+        bgColor: '#0f172a',
+        textColor: '#facc15'
+      },
+      logoArea: {
+        enabled: true,
+        text: '🏏 XI',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 50,
+        opacity: 0.92,
+        bgColor: '#064e3b',
+        textColor: '#facc15'
+      },
+      watermark: {
+        enabled: true,
+        text: '@CricketPulse',
+        x: 0.5,
+        y: 0.84,
+        fontSize: 16,
+        color: '#a7f3d0',
+        opacity: 0.7
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
+    },
+    background: {
+      mode: 'gradient',
+      solidColor: '#052e16',
+      gradientStart: '#064e3b',
+      gradientEnd: '#090b10',
+      gradientAngle: 170,
+      imageUrl: null,
+      videoScale: 0.91,
+      videoOffsetY: 0,
+      videoCornerRadius: 16,
+      videoBorderColor: '#18d69b',
+      videoBorderWidth: 4
+    }
+  },
+  {
+    id: 'football',
+    label: 'Football',
+    category: 'Sports',
+    description: 'Stadium neon pitch frame for UCL/FIFA goals, skills & match breakdowns',
+    recommendedStyle: 'gaming',
+    recommendedPlatform: 'tiktok',
+    accent: '#2ad4e8',
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'MATCHDAY ⚽',
+        text: 'WHAT A GOAL! INSANE FINISH 🔥',
+        bgColor: '#0f172a',
+        textColor: '#ffffff',
+        accentColor: '#2ad4e8',
+        fontFamily: 'news_condensed',
+        fontSize: 35,
+        strokeColor: '#000000',
+        strokeWidth: 3,
+        shadowBlur: 10,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: true,
+        tag: 'GOAL REPLAY',
+        text: 'Rate this goal 1–10 in the comments ⚽',
+        bgColor: '#111827',
+        textColor: '#e0f2fe',
+        accentColor: '#2ad4e8',
+        fontFamily: 'english_bold',
+        fontSize: 21,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 5,
+        tickerScroll: false
+      },
+      leftOverlay: {
+        ...DEFAULT_SIDE_LEFT,
+        enabled: true,
+        text: '⚽ GOAL',
+        bgColor: '#0284c7',
+        textColor: '#ffffff'
+      },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: false,
+        text: 'FC',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 50,
+        opacity: 0.9,
+        bgColor: '#0284c7',
+        textColor: '#ffffff'
+      },
+      watermark: {
+        enabled: true,
+        text: '@FootballHub',
+        x: 0.5,
+        y: 0.84,
+        fontSize: 16,
+        color: '#bae6fd',
+        opacity: 0.7
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
+    },
+    background: {
+      mode: 'gradient',
+      solidColor: '#081426',
+      gradientStart: '#0c4a6e',
+      gradientEnd: '#090b10',
+      gradientAngle: 175,
+      imageUrl: null,
+      videoScale: 0.92,
+      videoOffsetY: 0,
+      videoCornerRadius: 16,
+      videoBorderColor: '#2ad4e8',
+      videoBorderWidth: 3
+    }
+  },
+  {
+    id: 'business',
+    label: 'Business',
+    category: 'Business',
+    description: 'Executive slate & gold finance/startup reel frame for B2B creators',
+    recommendedStyle: 'business',
+    recommendedPlatform: 'reels',
+    accent: '#38bdf8',
+    frame: {
+      topBanner: {
+        enabled: true,
+        tag: 'BUSINESS BRIEF',
+        text: '3 STRATEGIES THAT SCALE REVENUE FAST',
+        bgColor: '#0f172a',
+        textColor: '#f8fafc',
+        accentColor: '#38bdf8',
+        fontFamily: 'english_bold',
+        fontSize: 29,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 8,
+        tickerScroll: false
+      },
+      bottomBanner: {
+        enabled: true,
+        tag: 'PRO TIP',
+        text: 'Save this strategy for your next business launch',
+        bgColor: '#1e293b',
+        textColor: '#bae6fd',
+        accentColor: '#38bdf8',
+        fontFamily: 'english_clean',
+        fontSize: 21,
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        shadowBlur: 4,
+        tickerScroll: false
+      },
+      leftOverlay: {
+        ...DEFAULT_SIDE_LEFT,
+        enabled: true,
+        text: '💼 BIZ',
+        bgColor: '#1e3a8a',
+        textColor: '#ffffff'
+      },
+      rightOverlay: { ...DEFAULT_SIDE_RIGHT, enabled: false },
+      logoArea: {
+        enabled: false,
+        text: 'CORP',
+        imageUrl: null,
+        x: 0.87,
+        y: 0.14,
+        size: 50,
+        opacity: 0.9,
+        bgColor: '#0f172a',
+        textColor: '#38bdf8'
+      },
+      watermark: {
+        enabled: true,
+        text: '@FounderBrief',
+        x: 0.5,
+        y: 0.84,
+        fontSize: 16,
+        color: '#bae6fd',
+        opacity: 0.65
+      },
+      customFrameUrl: null,
+      customFrameOpacity: 1
+    },
+    background: {
+      mode: 'gradient',
+      solidColor: '#090d16',
+      gradientStart: '#1e293b',
+      gradientEnd: '#090b10',
+      gradientAngle: 170,
+      imageUrl: null,
+      videoScale: 0.9,
+      videoOffsetY: 0,
+      videoCornerRadius: 18,
+      videoBorderColor: '#38bdf8',
+      videoBorderWidth: 3
+    }
   }
 ];
 
@@ -1273,6 +1708,7 @@ export interface TextOverlay {
   strokeWidth: number;
   shadowBlur: number;
   shadowColor: string;
+  rotation?: number; // -180..180 deg
   style: 'pill' | 'outline' | 'neon' | 'minimal';
   animation: TextAnimationType;
 }
@@ -1286,6 +1722,7 @@ export interface StickerOverlay {
   x: number;
   y: number;
   size: number;
+  rotation?: number; // -180..180 deg
   bounce: boolean;
 }
 
@@ -1317,6 +1754,7 @@ export interface MusicTrack {
   volume: number;
   startOffsetSec: number;
   bpm?: number;
+  playbackRate?: number; // 0.65..1.4
 }
 
 export interface HighlightSegment {
@@ -1415,3 +1853,67 @@ export interface ExportResult {
   width: number;
   height: number;
 }
+
+export interface BrandKitConfig {
+  brandName: string;
+  watermarkHandle: string;
+  logoUrl: string | null;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  preferredFont: FontFamilyKey;
+  updatedAt: number;
+}
+
+export interface FeedbackItem {
+  id: string;
+  userName: string;
+  userEmail: string;
+  category: 'bug' | 'praise' | 'ux' | 'performance';
+  rating: number; // 1..5
+  message: string;
+  createdAt: number;
+  resolved: boolean;
+}
+
+export interface FeatureRequestItem {
+  id: string;
+  title: string;
+  description: string;
+  requestedBy: string;
+  votes: number;
+  status: 'pending' | 'planned' | 'in_progress' | 'shipped';
+  createdAt: number;
+}
+
+export interface ActivityLogItem {
+  id: string;
+  actor: string;
+  action: string;
+  detail: string;
+  timestamp: number;
+}
+
+export interface StudioAnalyticsSnapshot {
+  totalUsers: number;
+  totalExports: number;
+  totalAutoEdits: number;
+  templateUsage: Record<string, number>;
+  featureUsage: Record<string, number>;
+  exportsByQuality: Record<string, number>;
+  exportsByPlatform: Record<string, number>;
+  dailyExports: Array<{ day: string; count: number }>;
+  feedbackList: FeedbackItem[];
+  featureRequests: FeatureRequestItem[];
+  activityLog: ActivityLogItem[];
+  registeredUsers: Array<{
+    id: string;
+    name: string;
+    email: string;
+    provider: OAuthProvider;
+    emailVerified: boolean;
+    createdAt: number;
+  }>;
+  allExports: Array<ExportHistoryItem & { ownerId: string }>;
+}
+

@@ -25,6 +25,13 @@ export function hasRtlChars(text: string): boolean {
   return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text);
 }
 
+function applyCenterRotation(ctx: CanvasRenderingContext2D, cx: number, cy: number, deg?: number) {
+  if (!deg || Math.abs(deg) < 0.1) return;
+  ctx.translate(cx, cy);
+  ctx.rotate((deg * Math.PI) / 180);
+  ctx.translate(-cx, -cy);
+}
+
 export function buildFilterString(clip: VideoClip, autoColor: boolean): string {
   const bBase = clip.brightnessBoost || 1;
   const cBase = clip.contrastBoost || 1;
@@ -202,6 +209,7 @@ export function drawEnhancedFrame(
   }
 
   ctx.save();
+  applyCenterRotation(ctx, boxX + boxW / 2, boxY + boxH / 2, background?.videoRotation);
   if (cornerR > 0) {
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, cornerR);
@@ -327,6 +335,7 @@ export function drawVideoOverlays(
     const dy = ov.y * canvasH - targetH / 2;
 
     ctx.save();
+    applyCenterRotation(ctx, ov.x * canvasW, ov.y * canvasH, ov.rotation);
     ctx.globalAlpha = Math.max(0.05, Math.min(1, ov.opacity));
     if (ov.chromaKey.enabled) {
       drawChromaKeyedVideo(ctx, vid, dx, dy, targetW, targetH, ov.chromaKey);
@@ -439,6 +448,7 @@ export function drawFrameSystem(
     const lSize = frame.logoArea.size * scaleFactor;
 
     ctx.save();
+    applyCenterRotation(ctx, lx, ly, frame.logoArea.rotation);
     ctx.globalAlpha = Math.max(0.1, Math.min(1, frame.logoArea.opacity));
     const logoImg = frame.logoArea.imageUrl ? imageMap.get(frame.logoArea.imageUrl) : null;
 
@@ -468,6 +478,7 @@ export function drawFrameSystem(
     const wmImg = frame.watermark.imageUrl ? imageMap.get(frame.watermark.imageUrl) : null;
 
     ctx.save();
+    applyCenterRotation(ctx, wx, wy, frame.watermark.rotation);
     ctx.globalAlpha = Math.max(0.1, Math.min(1, frame.watermark.opacity));
     if (wmImg && wmImg.complete && wmImg.naturalWidth > 0) {
       const targetW = Math.max(40, frame.watermark.fontSize * 3.8) * scaleFactor;
@@ -514,6 +525,7 @@ function drawSideOverlaySlot(
         : side === 'left'
         ? edgePad
         : canvasW - edgePad - w;
+    applyCenterRotation(ctx, dx + w / 2, cy, slot.rotation);
     ctx.drawImage(img, dx, cy - h / 2, w, h);
     ctx.restore();
     return;
@@ -540,6 +552,7 @@ function drawSideOverlaySlot(
       ? edgePad
       : canvasW - edgePad - boxW;
   const boxY = cy - boxH / 2;
+  applyCenterRotation(ctx, boxX + boxW / 2, cy, slot.rotation);
 
   if (slot.shadowBlur > 0) {
     ctx.shadowColor = 'rgba(0,0,0,0.75)';
@@ -597,6 +610,8 @@ function drawSingleBanner(
   const yNudge = (banner.offsetY ?? 0) * canvasH;
   const edgeOffset = stretch ? 0 : 22 * scaleFactor;
   const boxY = isTop ? edgeOffset + yNudge : canvasH - boxH - edgeOffset + yNudge;
+
+  applyCenterRotation(ctx, marginX + boxW / 2, boxY + boxH / 2, banner.rotation);
 
   ctx.fillStyle = banner.bgColor || '#131722';
   ctx.beginPath();
@@ -779,6 +794,7 @@ export function drawImageOverlays(
     const dy = imgOv.y * canvasH - targetH / 2;
 
     ctx.save();
+    applyCenterRotation(ctx, imgOv.x * canvasW, imgOv.y * canvasH, imgOv.rotation);
     ctx.globalAlpha = Math.max(0.05, Math.min(1, imgOv.opacity));
     ctx.beginPath();
     ctx.roundRect(dx, dy, targetW, targetH, 14 * scaleFactor);
@@ -852,6 +868,7 @@ export function drawOverlaysCaptionsAndBar(
 
     const cx = ov.x * canvasW;
     const cy = ov.y * canvasH + offsetY;
+    applyCenterRotation(ctx, cx, cy, ov.rotation);
     const metrics = ctx.measureText(displayTxt);
     const padX = 22 * scaleFactor;
     const padY = 12 * scaleFactor;
@@ -897,6 +914,7 @@ export function drawOverlaysCaptionsAndBar(
     const bounce = st.bounce ? 1 + Math.sin(globalTimeSec * 8) * 0.08 : 1;
     const px = Math.round(st.size * scaleFactor * bounce);
     ctx.save();
+    applyCenterRotation(ctx, st.x * canvasW, st.y * canvasH, st.rotation);
     ctx.font = `${px}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

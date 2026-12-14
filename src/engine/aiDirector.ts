@@ -310,6 +310,11 @@ function detectTopicFromInputs(
   if (template.id === 'breaking_news') return 'Breaking National & World Headline';
   if (template.id === 'political_news') return 'Political Policy & Leadership Update';
   if (template.id === 'podcast') return 'Life Mindset & Deep Conversation';
+  if (template.id === 'cricket') return 'Cricket Match Key Moment & Highlights';
+  if (template.id === 'football') return 'Football Matchday Goal & Tactics';
+  if (template.id === 'sports') return 'Championship Sports Action';
+  if (template.id === 'motivational') return 'Discipline, Focus & Daily Mindset';
+  if (template.id === 'business') return 'Business Growth & Strategy Brief';
   return `${template.label} Spotlight`;
 }
 

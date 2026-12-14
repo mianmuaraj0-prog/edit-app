@@ -426,10 +426,10 @@ export const ProTimeline: React.FC<ProTimelineProps> = ({
           <button type="button" className="track-label-btn video" onClick={() => onJumpLeftTab('media')}>
             <Video size={12} /> Video
           </button>
-          <button type="button" className="track-label-btn audio" onClick={() => onJumpLeftTab('audio')}>
+          <button type="button" className="track-label-btn audio" onClick={() => onJumpLeftTab('voice')}>
             <AudioWaveform size={12} /> Audio
           </button>
-          <button type="button" className="track-label-btn music" onClick={() => onJumpLeftTab('audio')}>
+          <button type="button" className="track-label-btn music" onClick={() => onJumpLeftTab('music')}>
             <Music size={12} /> Music
           </button>
           <button type="button" className="track-label-btn sub" onClick={() => onJumpLeftTab('captions')}>
@@ -438,7 +438,7 @@ export const ProTimeline: React.FC<ProTimelineProps> = ({
           <button type="button" className="track-label-btn fx" onClick={() => onJumpLeftTab('effects')}>
             <Sparkles size={12} /> Effects
           </button>
-          <button type="button" className="track-label-btn overlay" onClick={() => onJumpLeftTab('stickers')}>
+          <button type="button" className="track-label-btn overlay" onClick={() => onJumpLeftTab('overlays')}>
             <Layers size={12} /> Overlay
           </button>
         </div>
@@ -716,7 +716,7 @@ export const ProTimeline: React.FC<ProTimelineProps> = ({
                     onClick={(e) => {
                       e.stopPropagation();
                       onSeek(ov.startSec);
-                      onJumpLeftTab('stickers');
+                      onJumpLeftTab('overlays');
                     }}
                     style={{
                       position: 'absolute',
