@@ -90,7 +90,8 @@ export const AudioMusicPanel: React.FC<AudioMusicPanelProps> = ({
       url,
       durationSec: preset.durationSec,
       volume: preset.style === 'islamic' || preset.style === 'business' ? 0.3 : 0.42,
-      startOffsetSec: 0
+      startOffsetSec: 0,
+      bpm: preset.bpm
     });
   };
 

@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Crop,
+  Frame,
   Maximize2,
   Minimize2,
   Move,
   Pause,
   Play,
+  ScanFace,
   Scissors,
   SkipBack,
   Volume2,
@@ -24,6 +27,12 @@ import {
   getVideoBoxRect
 } from '../engine/canvasRenderer';
 import {
+  computeSpeedRampRate,
+  getOrPreloadCachedVideo,
+  getProxyPreviewDimensions,
+  warmClipVideoPool
+} from '../engine/proxyEngine';
+import {
   AiEnhancementSettings,
   BackgroundConfig,
   CaptionSegment,
@@ -37,11 +46,13 @@ import {
   MotionGraphicItem,
   MusicTrack,
   PLATFORM_SPECS,
+  ProxyQuality,
   SfxEvent,
   StickerOverlay,
   STYLE_MODES,
   TargetPlatform,
   TextOverlay,
+  TimelineToolMode,
   VideoClip,
   VideoOverlayClip
 } from '../types/editor';
@@ -64,6 +75,8 @@ interface VideoPreviewStageProps {
   clips: VideoClip[];
   platform: TargetPlatform;
   quality: ExportQuality;
+  proxyQuality?: ProxyQuality;
+  activeTool?: TimelineToolMode;
   styleMode: EditorStyleMode;
   activeVersionName?: string;
   cropToFill: boolean;
@@ -105,12 +118,17 @@ interface VideoPreviewStageProps {
   onResizeVideoArea: (delta: number) => void;
   onPlayheadChange: (sec: number) => void;
   onSplitAtPlayhead: () => void;
+  onToggleCropToFill?: () => void;
+  onAutoReframe?: () => void;
+  onOpenFrameDesigner?: () => void;
 }
 
 export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   clips,
   platform,
   quality,
+  proxyQuality = '360p',
+  activeTool = 'select',
   styleMode,
   activeVersionName,
   cropToFill,
@@ -151,14 +169,16 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   onMoveVideoArea,
   onResizeVideoArea,
   onPlayheadChange,
-  onSplitAtPlayhead
+  onSplitAtPlayhead,
+  onToggleCropToFill,
+  onAutoReframe,
+  onOpenFrameDesigner
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
   const musicAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewAudioCtxRef = useRef<AudioContext | null>(null);
   const playedSfxIdsRef = useRef<Set<string>>(new Set());
-  const prevPlayheadRef = useRef<number>(0);
+  const activeVideoUrlRef = useRef<string | null>(null);
 
   const bgImageElRef = useRef<HTMLImageElement | null>(null);
   const imageMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -172,13 +192,109 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [previewMuted, setPreviewMuted] = useState(false);
 
+  // Ref-decoupled playback state for zero-stutter 60fps canvas rendering
+  const localPlayheadRef = useRef<number>(playheadSec);
+  const lastEmittedPlayheadRef = useRef<number>(playheadSec);
+  const lastReactSyncTimeRef = useRef<number>(0);
+  const isPlayingRef = useRef<boolean>(isPlaying);
+  const previewMutedRef = useRef<boolean>(previewMuted);
+  const selectedItemRef = useRef<StageSelectedItem | null>(selectedItem);
+
+  isPlayingRef.current = isPlaying;
+  previewMutedRef.current = previewMuted;
+  selectedItemRef.current = selectedItem;
+
   const spec = PLATFORM_SPECS[platform];
   const styleMeta = STYLE_MODES.find((s) => s.id === styleMode) || STYLE_MODES[0];
+  const proxyDims = useMemo(
+    () => getProxyPreviewDimensions(platform, proxyQuality),
+    [platform, proxyQuality]
+  );
 
   const totalDuration = useMemo(
     () => clips.reduce((sum, c) => sum + getEffectiveClipDuration(c.trimStart, c.trimEnd, c.speed), 0),
     [clips]
   );
+
+  // Store latest render props in a single ref so the RAF loop never restarts on state changes
+  const latestRef = useRef({
+    clips,
+    totalDuration,
+    cropToFill,
+    enhancements,
+    background,
+    frame,
+    overlays,
+    videoOverlays,
+    imageOverlays,
+    motionGraphics,
+    stickers,
+    captions,
+    captionStyle,
+    customFonts,
+    burnCaptions,
+    sfxEvents,
+    music,
+    selectedOverlayId,
+    onPlayheadChange
+  });
+  latestRef.current = {
+    clips,
+    totalDuration,
+    cropToFill,
+    enhancements,
+    background,
+    frame,
+    overlays,
+    videoOverlays,
+    imageOverlays,
+    motionGraphics,
+    stickers,
+    captions,
+    captionStyle,
+    customFonts,
+    burnCaptions,
+    sfxEvents,
+    music,
+    selectedOverlayId,
+    onPlayheadChange
+  };
+
+  // Sync external playhead changes (seek bar, timeline click, split) into local RAF clock
+  useEffect(() => {
+    if (Math.abs(playheadSec - lastEmittedPlayheadRef.current) > 0.001) {
+      localPlayheadRef.current = playheadSec;
+      lastEmittedPlayheadRef.current = playheadSec;
+      if (playheadSec <= 0.05) {
+        playedSfxIdsRef.current.clear();
+      }
+    }
+  }, [playheadSec]);
+
+  // Warm hardware-decoded <video> proxy cache whenever clips change
+  useEffect(() => {
+    warmClipVideoPool(clips);
+    if (clips.length === 0 && activeVideoUrlRef.current) {
+      const prevEl = getOrPreloadCachedVideo(activeVideoUrlRef.current);
+      prevEl.pause();
+      activeVideoUrlRef.current = null;
+    }
+  }, [clips]);
+
+  // Pause active video immediately when playback stops
+  useEffect(() => {
+    if (!isPlaying && activeVideoUrlRef.current) {
+      const el = getOrPreloadCachedVideo(activeVideoUrlRef.current);
+      if (!el.paused) el.pause();
+    }
+    if (!isPlaying) {
+      const rounded = Number(localPlayheadRef.current.toFixed(2));
+      if (Math.abs(rounded - lastEmittedPlayheadRef.current) > 0.01) {
+        lastEmittedPlayheadRef.current = rounded;
+        onPlayheadChange(rounded);
+      }
+    }
+  }, [isPlaying, onPlayheadChange]);
 
   // Preload custom background image
   useEffect(() => {
@@ -194,7 +310,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
     };
   }, [background.imageUrl]);
 
-  // Preload all PNG / photo assets (imageOverlays, custom frame PNG, logo, watermark, side overlays)
+  // Preload all PNG / photo assets
   useEffect(() => {
     const urls = [
       ...imageOverlays.map((ov) => ov.url),
@@ -242,110 +358,21 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
         el.playsInline = true;
         el.loop = true;
         el.muted = true;
+        el.preload = 'auto';
         el.load();
         map.set(vOv.id, el);
       }
     }
   }, [videoOverlays]);
 
-  // Sync secondary overlay video elements with playback & playhead
-  useEffect(() => {
-    const map = videoOverlayElMapRef.current;
-    for (const vOv of videoOverlays) {
-      const el = map.get(vOv.id);
-      if (!el) continue;
-      el.muted = previewMuted || vOv.muted;
-      const inWindow = playheadSec >= vOv.startSec && playheadSec <= vOv.endSec;
-      if (isPlaying && inWindow) {
-        if (el.paused) el.play().catch(() => undefined);
-      } else {
-        if (!el.paused) el.pause();
-        if (inWindow && vOv.durationSec > 0 && el.readyState >= 1) {
-          const targetT = (playheadSec - vOv.startSec) % vOv.durationSec;
-          if (Math.abs(el.currentTime - targetT) > 0.12) {
-            el.currentTime = Math.max(0, targetT);
-          }
-        }
-      }
-    }
-  }, [videoOverlays, isPlaying, playheadSec, previewMuted]);
-
-  const activeSegment = useMemo(() => {
-    let cursor = 0;
-    for (let i = 0; i < clips.length; i++) {
-      const clip = clips[i];
-      const dur = getEffectiveClipDuration(clip.trimStart, clip.trimEnd, clip.speed);
-      if (playheadSec <= cursor + dur || i === clips.length - 1) {
-        const localElapsed = Math.max(0, Math.min(dur, playheadSec - cursor));
-        const sourceTime = clip.trimStart + localElapsed * clip.speed;
-        return { clip, index: i, cursorStart: cursor, effectiveDur: dur, localElapsed, sourceTime };
-      }
-      cursor += dur;
-    }
-    return null;
-  }, [clips, playheadSec]);
-
-  useEffect(() => {
-    if (playheadSec < prevPlayheadRef.current - 0.1 || playheadSec <= 0.05) {
-      playedSfxIdsRef.current.clear();
-    }
-    prevPlayheadRef.current = playheadSec;
-  }, [playheadSec]);
-
-  useEffect(() => {
-    if (!isPlaying || previewMuted || sfxEvents.length === 0) return;
-
-    for (const sfx of sfxEvents) {
-      if (
-        !playedSfxIdsRef.current.has(sfx.id) &&
-        playheadSec >= sfx.atSec &&
-        playheadSec <= sfx.atSec + 0.35
-      ) {
-        playedSfxIdsRef.current.add(sfx.id);
-        try {
-          if (!previewAudioCtxRef.current) {
-            const AudioCtx =
-              window.AudioContext ||
-              (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-            previewAudioCtxRef.current = new AudioCtx();
-          }
-          const ctx = previewAudioCtxRef.current;
-          if (ctx.state === 'suspended') {
-            ctx.resume().catch(() => undefined);
-          }
-          playSfxNow(ctx, sfx.type, sfx.volume);
-        } catch {
-          // ignore
-        }
-      }
-    }
-  }, [isPlaying, playheadSec, previewMuted, sfxEvents]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !activeSegment) return;
-
-    const { clip, sourceTime } = activeSegment;
-    if (video.dataset.clipId !== clip.id) {
-      video.dataset.clipId = clip.id;
-      video.src = clip.url;
-      video.load();
-    }
-    video.playbackRate = clip.speed;
-    video.muted = previewMuted || clip.muted;
-    video.volume = previewMuted || clip.muted ? 0 : clip.volume;
-
-    if (!isPlaying && Math.abs(video.currentTime - sourceTime) > 0.08) {
-      video.currentTime = Math.min(clip.durationSec - 0.03, Math.max(0, sourceTime));
-    }
-  }, [activeSegment, isPlaying, previewMuted]);
-
+  // Keep music audio source updated
   useEffect(() => {
     const audio = musicAudioRef.current;
     if (!audio) return;
     if (!music) {
       audio.pause();
       audio.removeAttribute('src');
+      delete audio.dataset.musicId;
       return;
     }
     if (audio.dataset.musicId !== music.id) {
@@ -353,115 +380,219 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       audio.src = music.url;
       audio.load();
     }
-    const activeCaption = captions.some((c) => playheadSec >= c.startSec && playheadSec <= c.endSec);
-    const effectiveVol = computeAutoDuckGain(
-      music.volume,
-      Boolean(enhancements.autoDucking),
-      playheadSec,
-      Boolean(activeSegment?.clip.muted),
-      activeCaption
-    );
-    audio.volume = previewMuted ? 0 : Math.min(1, Math.max(0, effectiveVol));
-    if (isPlaying) {
-      audio.play().catch(() => undefined);
-    } else {
-      audio.pause();
-    }
-  }, [music, isPlaying, previewMuted, playheadSec, captions, enhancements.autoDucking, activeSegment]);
+  }, [music]);
 
-  // Render Canvas Loop
+  // Single-mount GPU-accelerated 60fps render & playback engine (zero React re-render stutter)
   useEffect(() => {
     let rafId = 0;
     let lastTimestamp = performance.now();
 
+    const findSegmentAt = (list: VideoClip[], t: number) => {
+      let cursor = 0;
+      for (let i = 0; i < list.length; i++) {
+        const clip = list[i];
+        const dur = getEffectiveClipDuration(clip.trimStart, clip.trimEnd, clip.speed);
+        if (t <= cursor + dur || i === list.length - 1) {
+          const localElapsed = Math.max(0, Math.min(dur, t - cursor));
+          const sourceTime = clip.trimStart + localElapsed * clip.speed;
+          return { clip, index: i, cursorStart: cursor, effectiveDur: dur, localElapsed, sourceTime };
+        }
+        cursor += dur;
+      }
+      return null;
+    };
+
     const renderFrame = (now: number) => {
-      const dt = Math.min(0.1, (now - lastTimestamp) / 1000);
+      const dt = Math.min(0.08, Math.max(0, (now - lastTimestamp) / 1000));
       lastTimestamp = now;
 
-      const canvas = canvasRef.current;
-      const video = videoRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        const cw = canvas.width;
-        const ch = canvas.height;
-        if (ctx) {
-          drawTemplateBackground(ctx, video, cw, ch, background, bgImageElRef.current);
+      const s = latestRef.current;
+      const playing = isPlayingRef.current;
+      const muted = previewMutedRef.current;
 
-          if (activeSegment && video && video.readyState >= 2) {
+      if (playing && s.totalDuration > 0) {
+        const nextT = localPlayheadRef.current + dt;
+        if (nextT >= s.totalDuration) {
+          localPlayheadRef.current = 0;
+          lastEmittedPlayheadRef.current = 0;
+          playedSfxIdsRef.current.clear();
+          setIsPlaying(false);
+          s.onPlayheadChange(0);
+        } else {
+          localPlayheadRef.current = nextT;
+          // Throttle React timeline/UI updates to ~13fps while canvas renders at full 60fps
+          if (now - lastReactSyncTimeRef.current >= 75) {
+            lastReactSyncTimeRef.current = now;
+            const rounded = Number(nextT.toFixed(2));
+            lastEmittedPlayheadRef.current = rounded;
+            s.onPlayheadChange(rounded);
+          }
+        }
+      }
+
+      const t = localPlayheadRef.current;
+      const seg = findSegmentAt(s.clips, t);
+
+      // Sync cached proxy <video> element for active clip
+      let activeVideo: HTMLVideoElement | null = null;
+      if (seg) {
+        activeVideo = getOrPreloadCachedVideo(seg.clip.url);
+        if (activeVideoUrlRef.current && activeVideoUrlRef.current !== seg.clip.url) {
+          const prevEl = getOrPreloadCachedVideo(activeVideoUrlRef.current);
+          if (!prevEl.paused) prevEl.pause();
+        }
+        activeVideoUrlRef.current = seg.clip.url;
+
+        const clipProg = seg.effectiveDur > 0 ? seg.localElapsed / seg.effectiveDur : 0;
+        const rate = computeSpeedRampRate(seg.clip.speed, seg.clip.speedRamp, clipProg);
+        if (Math.abs(activeVideo.playbackRate - rate) > 0.05) {
+          activeVideo.playbackRate = rate;
+        }
+
+        const shouldMute = muted || seg.clip.muted;
+        activeVideo.muted = shouldMute;
+        activeVideo.volume = shouldMute ? 0 : Math.min(1, Math.max(0, seg.clip.volume));
+
+        const targetSrcTime = Math.min(Math.max(0, seg.clip.durationSec - 0.03), seg.sourceTime);
+        if (playing) {
+          if (Math.abs(activeVideo.currentTime - targetSrcTime) > 0.38) {
+            activeVideo.currentTime = targetSrcTime;
+          }
+          if (activeVideo.paused && activeVideo.readyState >= 2) {
+            activeVideo.play().catch(() => undefined);
+          }
+        } else {
+          if (!activeVideo.paused) activeVideo.pause();
+          if (activeVideo.readyState >= 1 && Math.abs(activeVideo.currentTime - targetSrcTime) > 0.06) {
+            activeVideo.currentTime = targetSrcTime;
+          }
+        }
+      }
+
+      // Sync secondary PiP / Green Screen video overlays
+      const vOvMap = videoOverlayElMapRef.current;
+      for (const vOv of s.videoOverlays) {
+        const el = vOvMap.get(vOv.id);
+        if (!el) continue;
+        el.muted = muted || vOv.muted;
+        const inWin = t >= vOv.startSec && t <= vOv.endSec;
+        if (playing && inWin) {
+          if (el.paused && el.readyState >= 2) el.play().catch(() => undefined);
+        } else {
+          if (!el.paused) el.pause();
+          if (inWin && vOv.durationSec > 0 && el.readyState >= 1) {
+            const ovT = (t - vOv.startSec) % vOv.durationSec;
+            if (Math.abs(el.currentTime - ovT) > 0.14) el.currentTime = Math.max(0, ovT);
+          }
+        }
+      }
+
+      // Sync background music + auto-ducking
+      const audio = musicAudioRef.current;
+      if (audio && s.music) {
+        const activeCap = s.captions.some((c) => t >= c.startSec && t <= c.endSec);
+        const vol = computeAutoDuckGain(
+          s.music.volume,
+          Boolean(s.enhancements.autoDucking),
+          t,
+          Boolean(seg?.clip.muted),
+          activeCap
+        );
+        audio.volume = muted ? 0 : Math.min(1, Math.max(0, vol));
+        if (playing) {
+          if (audio.paused) audio.play().catch(() => undefined);
+        } else if (!audio.paused) {
+          audio.pause();
+        }
+      }
+
+      // Trigger SFX at exact timeline time
+      if (playing && !muted && s.sfxEvents.length > 0) {
+        for (const sfx of s.sfxEvents) {
+          if (!playedSfxIdsRef.current.has(sfx.id) && t >= sfx.atSec && t <= sfx.atSec + 0.3) {
+            playedSfxIdsRef.current.add(sfx.id);
+            try {
+              if (!previewAudioCtxRef.current) {
+                const AudioCtx =
+                  window.AudioContext ||
+                  (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+                previewAudioCtxRef.current = new AudioCtx();
+              }
+              const actx = previewAudioCtxRef.current;
+              if (actx.state === 'suspended') actx.resume().catch(() => undefined);
+              playSfxNow(actx, sfx.type, sfx.volume);
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+
+      // Draw GPU-accelerated proxy canvas
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx =
+          canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
+        if (ctx) {
+          const cw = canvas.width;
+          const ch = canvas.height;
+
+          drawTemplateBackground(ctx, activeVideo, cw, ch, s.background, bgImageElRef.current);
+
+          if (seg && activeVideo && activeVideo.readyState >= 2) {
             drawEnhancedFrame(
               ctx,
-              video,
-              activeSegment.clip,
+              activeVideo,
+              seg.clip,
               cw,
               ch,
-              cropToFill,
-              enhancements,
-              activeSegment.localElapsed,
-              activeSegment.effectiveDur,
-              playheadSec,
-              background,
-              selectedItem?.kind === 'videoBox'
+              s.cropToFill,
+              s.enhancements,
+              seg.localElapsed,
+              seg.effectiveDur,
+              t,
+              s.background,
+              selectedItemRef.current?.kind === 'videoBox'
             );
-          } else if (!activeSegment) {
-            const box = getVideoBoxRect(cw, ch, background);
+          } else if (!seg) {
+            const box = getVideoBoxRect(cw, ch, s.background);
             ctx.save();
             ctx.fillStyle = 'rgba(15, 20, 32, 0.86)';
-            ctx.strokeStyle = selectedItem?.kind === 'videoBox' ? '#ff5e3a' : 'rgba(123, 136, 255, 0.5)';
-            ctx.lineWidth = selectedItem?.kind === 'videoBox' ? 4 : 2;
-            ctx.setLineDash([10, 8]);
+            ctx.strokeStyle =
+              selectedItemRef.current?.kind === 'videoBox' ? '#ff5e3a' : 'rgba(123, 136, 255, 0.5)';
+            ctx.lineWidth = selectedItemRef.current?.kind === 'videoBox' ? 3 : 2;
+            ctx.setLineDash([8, 6]);
             ctx.fillRect(box.boxX, box.boxY, box.boxW, box.boxH);
             ctx.strokeRect(box.boxX, box.boxY, box.boxW, box.boxH);
             ctx.setLineDash([]);
             ctx.fillStyle = '#9aa5be';
-            ctx.font = '600 24px "Plus Jakarta Sans", system-ui, sans-serif';
+            ctx.font = '600 18px "Plus Jakarta Sans", system-ui, sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('Video Area (Drag or Upload Clip)', box.boxX + box.boxW / 2, box.boxY + box.boxH / 2);
+            ctx.fillText('Upload or Drag Clips Here', box.boxX + box.boxW / 2, box.boxY + box.boxH / 2);
             ctx.restore();
           }
 
-          drawVideoOverlays(
-            ctx,
-            cw,
-            ch,
-            playheadSec,
-            videoOverlays,
-            videoOverlayElMapRef.current
-          );
-
-          drawImageOverlays(ctx, cw, ch, playheadSec, imageOverlays, imageMapRef.current);
-
-          drawFrameSystem(ctx, cw, ch, playheadSec, frame, imageMapRef.current, customFonts);
-
-          drawMotionGraphics(ctx, cw, ch, playheadSec, motionGraphics);
-
+          drawVideoOverlays(ctx, cw, ch, t, s.videoOverlays, vOvMap);
+          drawImageOverlays(ctx, cw, ch, t, s.imageOverlays, imageMapRef.current);
+          drawFrameSystem(ctx, cw, ch, t, s.frame, imageMapRef.current, s.customFonts);
+          drawMotionGraphics(ctx, cw, ch, t, s.motionGraphics);
           drawOverlaysCaptionsAndBar(
             ctx,
             cw,
             ch,
-            playheadSec,
-            totalDuration,
-            overlays,
-            stickers,
-            captions,
-            burnCaptions,
-            enhancements.viralProgressBar,
-            frame.bottomBanner.enabled,
-            selectedOverlayId,
-            captionStyle,
-            customFonts
+            t,
+            s.totalDuration,
+            s.overlays,
+            s.stickers,
+            s.captions,
+            s.burnCaptions,
+            s.enhancements.viralProgressBar,
+            s.frame.bottomBanner.enabled,
+            s.selectedOverlayId,
+            s.captionStyle,
+            s.customFonts
           );
-        }
-      }
-
-      if (isPlaying && totalDuration > 0) {
-        const next = playheadSec + dt;
-        if (next >= totalDuration) {
-          playedSfxIdsRef.current.clear();
-          onPlayheadChange(0);
-          setIsPlaying(false);
-        } else {
-          onPlayheadChange(next);
         }
       }
 
@@ -470,43 +601,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [
-    activeSegment,
-    background,
-    burnCaptions,
-    captions,
-    captionStyle,
-    cropToFill,
-    customFonts,
-    enhancements,
-    frame,
-    imageOverlays,
-    isPlaying,
-    motionGraphics,
-    onPlayheadChange,
-    overlays,
-    playheadSec,
-    selectedItem,
-    selectedOverlayId,
-    stickers,
-    totalDuration,
-    videoOverlays
-  ]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !activeSegment) return;
-    if (isPlaying) {
-      if (Math.abs(video.currentTime - activeSegment.sourceTime) > 0.35) {
-        video.currentTime = Math.min(activeSegment.clip.durationSec - 0.03, activeSegment.sourceTime);
-      }
-      if (video.paused) {
-        video.play().catch(() => undefined);
-      }
-    } else if (!video.paused) {
-      video.pause();
-    }
-  }, [isPlaying, activeSegment]);
+  }, []);
 
   const getNormalizedPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -517,6 +612,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const { nx, ny } = getNormalizedPointer(e);
+    const t = localPlayheadRef.current;
     didDragMoveRef.current = false;
     dragStartPointerRef.current = { nx, ny };
 
@@ -529,7 +625,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
 
     for (let i = overlays.length - 1; i >= 0; i--) {
       const ov = overlays[i];
-      if (playheadSec < ov.startSec || playheadSec > ov.endSec) continue;
+      if (t < ov.startSec || t > ov.endSec) continue;
       if (Math.abs(nx - ov.x) < 0.24 && Math.abs(ny - ov.y) < 0.08) {
         onSelectOverlay(ov.id);
         pick({ kind: 'text', id: ov.id });
@@ -539,7 +635,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
 
     for (let i = imageOverlays.length - 1; i >= 0; i--) {
       const img = imageOverlays[i];
-      if (playheadSec < img.startSec || playheadSec > img.endSec) continue;
+      if (t < img.startSec || t > img.endSec) continue;
       if (Math.abs(nx - img.x) < Math.max(0.12, img.scale * 0.55) && Math.abs(ny - img.y) < 0.14) {
         pick({ kind: 'image', id: img.id });
         return;
@@ -548,7 +644,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
 
     for (let i = videoOverlays.length - 1; i >= 0; i--) {
       const vOv = videoOverlays[i];
-      if (playheadSec < vOv.startSec || playheadSec > vOv.endSec) continue;
+      if (t < vOv.startSec || t > vOv.endSec) continue;
       if (Math.abs(nx - vOv.x) < Math.max(0.12, vOv.scale * 0.55) && Math.abs(ny - vOv.y) < 0.14) {
         pick({ kind: 'videoOverlay', id: vOv.id });
         return;
@@ -557,7 +653,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
 
     for (let i = stickers.length - 1; i >= 0; i--) {
       const st = stickers[i];
-      if (playheadSec < st.startSec || playheadSec > st.endSec) continue;
+      if (t < st.startSec || t > st.endSec) continue;
       if (Math.abs(nx - st.x) < 0.1 && Math.abs(ny - st.y) < 0.08) {
         pick({ kind: 'sticker', id: st.id });
         return;
@@ -582,7 +678,6 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       return;
     }
 
-    // Left / Right side overlay badges
     if (
       frame.leftOverlay.enabled &&
       Math.abs(nx - (frame.leftOverlay.x ?? 0.16)) < 0.16 &&
@@ -600,7 +695,6 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       return;
     }
 
-    // Top / Bottom Banners
     const topCenterY = 0.09 + (frame.topBanner.offsetY ?? 0);
     if (frame.topBanner.enabled && Math.abs(ny - topCenterY) < 0.09) {
       pick({ kind: 'topBanner' }, 0, frame.topBanner.offsetY ?? 0);
@@ -612,7 +706,6 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       return;
     }
 
-    // Main Video Area Box
     const rect = getVideoBoxRect(1, 1, background);
     if (
       nx >= rect.boxX &&
@@ -639,23 +732,15 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       didDragMoveRef.current = true;
     }
 
-    if (target.kind === 'text') {
-      onMoveTextOverlay(target.id, nx, ny);
-    } else if (target.kind === 'videoOverlay') {
-      onMoveVideoOverlay(target.id, nx, ny);
-    } else if (target.kind === 'image') {
-      onMoveImageOverlay(target.id, nx, ny);
-    } else if (target.kind === 'sticker') {
-      onMoveSticker(target.id, nx, ny);
-    } else if (target.kind === 'logo') {
-      onMoveLogo(nx, ny);
-    } else if (target.kind === 'watermark') {
-      onMoveWatermark(nx, ny);
-    } else if (target.kind === 'leftOverlay') {
-      onMoveSideOverlay('left', nx, ny);
-    } else if (target.kind === 'rightOverlay') {
-      onMoveSideOverlay('right', nx, ny);
-    } else if (target.kind === 'topBanner') {
+    if (target.kind === 'text') onMoveTextOverlay(target.id, nx, ny);
+    else if (target.kind === 'videoOverlay') onMoveVideoOverlay(target.id, nx, ny);
+    else if (target.kind === 'image') onMoveImageOverlay(target.id, nx, ny);
+    else if (target.kind === 'sticker') onMoveSticker(target.id, nx, ny);
+    else if (target.kind === 'logo') onMoveLogo(nx, ny);
+    else if (target.kind === 'watermark') onMoveWatermark(nx, ny);
+    else if (target.kind === 'leftOverlay') onMoveSideOverlay('left', nx, ny);
+    else if (target.kind === 'rightOverlay') onMoveSideOverlay('right', nx, ny);
+    else if (target.kind === 'topBanner') {
       const nextY = Math.max(-0.04, Math.min(0.25, dragStartOriginRef.current.oy + dy));
       onMoveBanner('top', Number(nextY.toFixed(3)));
     } else if (target.kind === 'bottomBanner') {
@@ -719,8 +804,6 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
       ? 'Sticker'
       : null;
 
-  const previewW = platform === 'youtube' ? 640 : 420;
-  const previewH = Math.round(previewW / spec.aspectRatio);
   const resLabel =
     quality === '4k'
       ? `${spec.width4k}×${spec.height4k}`
@@ -733,17 +816,9 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   const progressPct = totalDuration > 0 ? Math.min(100, Math.max(0, (playheadSec / totalDuration) * 100)) : 0;
 
   return (
-    <div
-      className="panel-card"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 6,
-        height: '100%',
-        justifyContent: 'space-between'
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 5 }}>
+    <div className="pro-stage-card">
+      {/* Stage Top Info Strip */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
         <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
           <span className="badge" style={{ color: '#ff8a6b', background: 'var(--coral-soft)' }}>
             {spec.shortLabel} · {spec.ratioLabel}
@@ -751,52 +826,112 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
           <span className="badge" style={{ color: styleMeta.accent }}>
             {styleMeta.label}
           </span>
+          <span className="badge safe" title="Low-resolution proxy during editing for smooth 60fps playback">
+            {proxyDims.label}
+          </span>
+          <span className="badge" title="Final Export Resolution">
+            Export {resLabel}
+          </span>
           {activeVersionName && (
             <span className="badge" style={{ color: '#c4cbff', background: 'var(--indigo-soft)' }}>
               {activeVersionName}
             </span>
           )}
-          <span className="badge">{resLabel}</span>
         </div>
-        <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          {formatTime(playheadSec, true)} / {formatTime(totalDuration, true)}
-        </span>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {onOpenFrameDesigner && (
+            <button
+              type="button"
+              className="chip indigo"
+              onClick={onOpenFrameDesigner}
+              style={{ minHeight: 28, padding: '2px 9px', fontSize: 11 }}
+              title="Open draggable Frame / Jacket Designer window"
+            >
+              <Frame size={12} /> Frame Designer
+            </button>
+          )}
+          <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            {formatTime(playheadSec, true)} / {formatTime(totalDuration, true)}
+          </span>
+        </div>
       </div>
 
-      {/* Aspect-ratio Stage */}
-      <div
-        style={{
-          background: '#06070a',
-          borderRadius: 12,
-          padding: 7,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 5,
-          flex: 1,
-          minHeight: 0
-        }}
-      >
+      {/* Crop & Reframe Bar when Crop Tool is Active */}
+      {activeTool === 'crop' && (
         <div
           style={{
-            position: 'relative',
-            aspectRatio: `${spec.aspectRatio}`,
-            maxHeight: platform === 'youtube' ? 190 : 250,
-            maxWidth: '100%',
-            width: platform === 'youtube' ? '100%' : 'auto',
-            height: platform === 'youtube' ? 'auto' : 242,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 6,
+            padding: '5px 10px',
             borderRadius: 10,
-            overflow: 'hidden',
-            background: '#000',
-            border: '1px solid var(--border)',
-            cursor: 'grab'
+            background: 'rgba(123, 136, 255, 0.14)',
+            border: '1px solid var(--indigo)'
+          }}
+        >
+          <span style={{ fontSize: 11, fontWeight: 700, color: '#d9ddff', display: 'flex', alignItems: 'center', gap: 5 }}>
+            <Crop size={13} /> Crop &amp; Reframe Mode — Drag video box on canvas
+          </span>
+          <div className="wrap-row" style={{ gap: 5 }}>
+            {onToggleCropToFill && (
+              <button
+                type="button"
+                className={`chip ${cropToFill ? 'active' : ''}`}
+                onClick={onToggleCropToFill}
+                style={{ minHeight: 26, padding: '2px 9px', fontSize: 11 }}
+              >
+                {cropToFill ? 'Fill Frame' : 'Fit Whole Video'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="chip"
+              onClick={() => onResizeVideoArea(-0.05)}
+              style={{ minHeight: 26, padding: '2px 8px', fontSize: 11 }}
+            >
+              Zoom -
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => onResizeVideoArea(0.05)}
+              style={{ minHeight: 26, padding: '2px 8px', fontSize: 11 }}
+            >
+              Zoom +
+            </button>
+            {onAutoReframe && (
+              <button
+                type="button"
+                className="chip indigo active"
+                onClick={onAutoReframe}
+                style={{ minHeight: 26, padding: '2px 9px', fontSize: 11 }}
+              >
+                <ScanFace size={12} /> Auto Reframe Speaker
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Large GPU-Accelerated Center Preview Viewport */}
+      <div className="pro-stage-viewport">
+        <div
+          className="pro-stage-canvas-wrap"
+          style={{
+            aspectRatio: `${spec.aspectRatio}`,
+            width: platform === 'youtube' ? '100%' : 'auto',
+            height: platform === 'youtube' ? 'auto' : '100%',
+            maxWidth: '100%',
+            maxHeight: '100%'
           }}
         >
           <canvas
             ref={canvasRef}
-            width={previewW}
-            height={previewH}
+            width={proxyDims.width}
+            height={proxyDims.height}
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
@@ -805,19 +940,22 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
               height: '100%',
               display: 'block',
               objectFit: 'contain',
-              touchAction: 'none'
+              touchAction: 'none',
+              willChange: 'transform',
+              transform: 'translateZ(0)'
             }}
           />
-          <video ref={videoRef} playsInline style={{ display: 'none' }} />
           <audio ref={musicAudioRef} loop style={{ display: 'none' }} />
         </div>
+      </div>
 
-        {/* Free Drag + Quick Resize Bar for Any Selected Element */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap', minHeight: 26 }}>
+      {/* Selected Element Quick Resize + Drag Hint */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap', minHeight: 24 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           {selectedLabel ? (
             <>
               <span className="badge" style={{ color: 'var(--cyan)', background: 'var(--surface-2)', fontSize: 10 }}>
-                <Move size={10} /> {selectedLabel} (Drag to Move)
+                <Move size={10} /> {selectedLabel} (Drag on Canvas)
               </span>
               <button
                 type="button"
@@ -837,42 +975,42 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
               </button>
             </>
           ) : (
-            <span style={{ fontSize: 10, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
               <Move size={11} style={{ color: 'var(--cyan)' }} />
-              Tap &amp; drag Video, Banners, Logo, Text, or PNGs to move &amp; resize
+              Click or drag Video, Banners, Logo, Text, or PNGs directly in preview
             </span>
           )}
         </div>
+
+        {/* Energy Curve Mini Strip */}
+        {energyCurve.length > 0 && totalDuration > 0 && (
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 14, width: 140, padding: '1px 4px', background: 'var(--surface-2)', borderRadius: 6 }}>
+            {energyCurve.map((pt, idx) => (
+              <button
+                key={idx}
+                type="button"
+                title={`Energy ${pt.combinedScore}% at ${formatTime(pt.timeSec)}`}
+                onClick={() => onPlayheadChange(pt.timeSec)}
+                style={{
+                  flex: 1,
+                  height: `${Math.max(18, pt.combinedScore)}%`,
+                  border: 'none',
+                  borderRadius: 2,
+                  cursor: 'pointer',
+                  background:
+                    pt.combinedScore >= 70
+                      ? 'var(--coral)'
+                      : pt.combinedScore >= 45
+                      ? 'var(--indigo)'
+                      : 'var(--surface-3)'
+                }}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Energy / Highlight Strip */}
-      {energyCurve.length > 0 && totalDuration > 0 && (
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 16, padding: '2px 4px', background: 'var(--surface-2)', borderRadius: 7 }}>
-          {energyCurve.map((pt, idx) => (
-            <button
-              key={idx}
-              type="button"
-              title={`Energy ${pt.combinedScore}% at ${formatTime(pt.timeSec)}`}
-              onClick={() => onPlayheadChange(pt.timeSec)}
-              style={{
-                flex: 1,
-                height: `${Math.max(18, pt.combinedScore)}%`,
-                border: 'none',
-                borderRadius: 2,
-                cursor: 'pointer',
-                background:
-                  pt.combinedScore >= 70
-                    ? 'var(--coral)'
-                    : pt.combinedScore >= 45
-                    ? 'var(--indigo)'
-                    : 'var(--surface-3)'
-              }}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Click-to-Seek Bar (Zero Slider) */}
+      {/* Click-to-Seek Bar + Transport Row */}
       <div
         className="seek-bar-track"
         role="button"
@@ -889,7 +1027,6 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
         <div className="seek-bar-fill" style={{ width: `${progressPct}%` }} />
       </div>
 
-      {/* Playback Controls */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
           <button
@@ -901,9 +1038,9 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
               onPlayheadChange(0);
             }}
             aria-label="Restart playback"
-            style={{ padding: '6px 9px', minHeight: 36 }}
+            style={{ padding: '5px 8px', minHeight: 34 }}
           >
-            <SkipBack size={15} />
+            <SkipBack size={14} />
           </button>
           <button
             type="button"
@@ -914,18 +1051,18 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
               onPlayheadChange(Math.max(0, Number((playheadSec - 1).toFixed(2))));
             }}
             title="Back 1 second"
-            style={{ padding: '6px 8px', minHeight: 36, fontSize: 11 }}
+            style={{ padding: '5px 8px', minHeight: 34, fontSize: 11 }}
           >
-            <ChevronLeft size={14} /> 1s
+            <ChevronLeft size={13} /> 1s
           </button>
           <button
             type="button"
             className="btn btn-primary"
             disabled={clips.length === 0}
             onClick={() => setIsPlaying((p) => !p)}
-            style={{ minWidth: 84, minHeight: 36, padding: '6px 12px' }}
+            style={{ minWidth: 82, minHeight: 34, padding: '5px 12px' }}
           >
-            {isPlaying ? <Pause size={15} /> : <Play size={15} />}
+            {isPlaying ? <Pause size={14} /> : <Play size={14} />}
             {isPlaying ? 'Pause' : 'Play'}
           </button>
           <button
@@ -937,18 +1074,18 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
               onPlayheadChange(Math.min(totalDuration, Number((playheadSec + 1).toFixed(2))));
             }}
             title="Forward 1 second"
-            style={{ padding: '6px 8px', minHeight: 36, fontSize: 11 }}
+            style={{ padding: '5px 8px', minHeight: 34, fontSize: 11 }}
           >
-            1s <ChevronRight size={14} />
+            1s <ChevronRight size={13} />
           </button>
           <button
             type="button"
             className="btn btn-ghost"
             onClick={() => setPreviewMuted((m) => !m)}
             aria-label={previewMuted ? 'Unmute preview' : 'Mute preview'}
-            style={{ padding: '6px 9px', minHeight: 36 }}
+            style={{ padding: '5px 8px', minHeight: 34 }}
           >
-            {previewMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+            {previewMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>
         </div>
 
@@ -960,11 +1097,11 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
             setIsPlaying(false);
             onSplitAtPlayhead();
           }}
-          title="Cut & split clip at current playhead"
-          style={{ minHeight: 36, padding: '6px 11px' }}
+          title="Split clip at current playhead (Ctrl+K)"
+          style={{ minHeight: 34, padding: '5px 10px', fontSize: 12 }}
         >
-          <Scissors size={14} />
-          Split
+          <Scissors size={13} />
+          Split (Ctrl+K)
         </button>
       </div>
     </div>

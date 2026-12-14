@@ -723,7 +723,8 @@ export async function runMasterAutoEdit(
     url: musicUrl,
     durationSec: preset.durationSec,
     volume: style === 'business' || style === 'islamic' ? 0.25 : 0.38,
-    startOffsetSec: 0
+    startOffsetSec: 0,
+    bpm: preset.bpm
   };
 
   const assembleVersion = async (
@@ -1190,3 +1191,120 @@ export async function runCopyrightShieldCheck(
     scannedAt: Date.now()
   };
 }
+
+/**
+ * CapCut-style Auto Beat Sync:
+ * Aligns clip cuts, durations, and transitions to the music track's BPM beat grid.
+ */
+export function runAutoBeatSync(clips: VideoClip[], bpm = 104): VideoClip[] {
+  if (clips.length === 0) return clips;
+  const beatSec = 60 / Math.max(60, Math.min(165, bpm));
+  const targetSlotBeats = clips.length >= 12 ? 2 : 4;
+  const slotDur = Number((beatSec * targetSlotBeats).toFixed(2));
+  const beatTransitions: TransitionType[] = ['zoomPop', 'flashCut', 'crossfade', 'slideLeft'];
+
+  return clips.map((clip, idx) => {
+    const rawSpan = Math.max(0.6, clip.trimEnd - clip.trimStart);
+    const alignedSpan = Math.max(0.7, Math.min(rawSpan, slotDur * clip.speed));
+    return {
+      ...clip,
+      trimEnd: Number(Math.min(clip.durationSec, clip.trimStart + alignedSpan).toFixed(2)),
+      transitionIn: idx === 0 ? 'fadeBlack' : beatTransitions[idx % beatTransitions.length],
+      transitionDuration: Math.min(0.32, Number((beatSec * 0.5).toFixed(2))),
+      aiNote: `Beat-synced (${Math.round(bpm)} BPM)`
+    };
+  });
+}
+
+/**
+ * Multi-Clip Smart Template Builder (1, 2, 5, 10, 20, 50 Clips):
+ * Takes any uploaded clip(s) and automatically slices/distributes them into the requested
+ * clip slot count with beat-aligned transitions, speed ramps, music, and reel structure.
+ */
+export async function buildTemplateClipsForCount(
+  sourceClips: VideoClip[],
+  targetCount: 1 | 2 | 5 | 10 | 20 | 50,
+  platform: TargetPlatform,
+  style: EditorStyleMode,
+  enhancements: AiEnhancementSettings,
+  templateSpec: ReelTemplateSpec,
+  language: HeadlineLanguage,
+  currentFrame: FrameSystemConfig
+) {
+  if (sourceClips.length === 0) {
+    throw new Error('Upload at least 1 clip first to auto-build a template.');
+  }
+
+  const profile = getStyleProfile(style);
+  const slicedSlots: VideoClip[] = [];
+  const totalBaseDur = sourceClips.reduce(
+    (s, c) => s + Math.max(0.6, c.trimEnd - c.trimStart),
+    0
+  );
+  const idealSlotDur = Math.max(
+    0.55,
+    Math.min(6.5, targetCount === 1 ? Math.min(28, totalBaseDur) : (targetCount >= 20 ? 1.15 : 2.2))
+  );
+
+  for (let i = 0; i < targetCount; i++) {
+    const src = sourceClips[i % sourceClips.length];
+    const srcSpan = Math.max(0.6, src.trimEnd - src.trimStart);
+    const cycles = Math.max(1, Math.ceil(targetCount / sourceClips.length));
+    const subIdx = Math.floor(i / sourceClips.length) % cycles;
+    const stepLen = Math.max(0.55, Math.min(idealSlotDur, srcSpan / cycles));
+    const tStart = Math.min(
+      Math.max(0, src.durationSec - 0.6),
+      src.trimStart + (subIdx * stepLen) % Math.max(0.5, srcSpan - 0.5)
+    );
+    const tEnd = Math.min(src.durationSec, tStart + Math.max(0.55, idealSlotDur));
+
+    const rampChoices = ['none', 'hero_ramp', 'flash_burst', 'fast_cut'] as const;
+    slicedSlots.push({
+      ...src,
+      id: crypto.randomUUID(),
+      name: `${src.name} · #${i + 1}`,
+      trimStart: Number(tStart.toFixed(2)),
+      trimEnd: Number(tEnd.toFixed(2)),
+      filter: profile.filter,
+      speed: targetCount >= 20 ? 1.15 : profile.speed,
+      speedRamp: targetCount >= 5 && i % 3 === 1 ? rampChoices[i % rampChoices.length] : 'none',
+      transitionIn: i === 0 ? 'fadeBlack' : profile.transition,
+      transitionDuration: targetCount >= 20 ? 0.22 : 0.35,
+      aiNote: `${targetCount}-Clip Template Slot #${i + 1}`
+    });
+  }
+
+  // Align to beat + generate captions, headlines & music via master auto-edit
+  const presetMusic = getPresetForStyle(style);
+  const beatAligned = runAutoBeatSync(slicedSlots, presetMusic.bpm);
+
+  const res = await runMasterAutoEdit(
+    sourceClips,
+    platform,
+    style,
+    { ...enhancements, beatSync: true },
+    templateSpec,
+    language,
+    currentFrame,
+    undefined,
+    true
+  );
+
+  const patchedVersions = res.versions.map((ver, idx) =>
+    idx === 0
+      ? {
+          ...ver,
+          name: `${targetCount}-Clip ${templateSpec.label}`,
+          clips: beatAligned
+        }
+      : ver
+  );
+
+  return {
+    ...res,
+    versions: patchedVersions,
+    beatAlignedClips: beatAligned,
+    musicPreset: presetMusic
+  };
+}
+

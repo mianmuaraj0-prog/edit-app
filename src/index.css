@@ -1,9 +1,9 @@
 :root {
-  --bg: #0b0d12;
-  --surface: #131722;
-  --surface-2: #1a2030;
-  --surface-3: #232b40;
-  --border: #2c3650;
+  --bg: #090b10;
+  --surface: #111520;
+  --surface-2: #181d2b;
+  --surface-3: #22293d;
+  --border: #263047;
   --text: #f3f6fc;
   --text-muted: #9aa5be;
   --coral: #ff5e3a;
@@ -58,23 +58,26 @@ textarea {
   font-family: inherit;
 }
 
-.studio-shell {
+/* Premiere + CapCut Pro Workstation Shell */
+.pro-shell {
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
+  background: var(--bg);
 }
 
-.topbar {
+.pro-topbar {
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: 45;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 14px;
-  background: rgba(11, 13, 18, 0.95);
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  background: rgba(11, 14, 21, 0.97);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border);
 }
@@ -82,200 +85,471 @@ textarea {
 .brand-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   cursor: pointer;
 }
 
 .brand-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
   object-fit: cover;
 }
 
-.topbar-actions {
+.pro-topbar-group {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 7px;
+  gap: 5px;
 }
 
-/* Main Workspace Layout: Left Rail (Desktop) + Active Clean Page + Right Live Stage */
-.studio-body {
+.pro-workspace-scroll {
   flex: 1;
-  width: 100%;
-  max-width: 1620px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  padding: 10px 10px 116px;
-  gap: 12px;
+  padding: 12px;
+  overflow-y: auto;
 }
 
-.studio-main-grid {
+/* Mobile-first vertical flow -> switches to full-screen resizable desktop workstation at 960px */
+.pro-desktop-workspace {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.studio-stage-col {
-  display: flex;
-  flex-direction: column;
+  padding: 8px;
   gap: 10px;
-  min-width: 0;
 }
 
-.studio-page-col {
+.pro-upper-split {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 10px;
+}
+
+.pro-left-pane {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.pro-center-stage {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 
-.tray-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px;
-  align-items: start;
+.pro-bottom-timeline {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
-/* Mobile 5x2 Bottom Navigation Grid (No horizontal slider!) */
-.capcut-dock-bar {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  z-index: 45;
+.resize-handle-x,
+.resize-handle-y {
+  display: none;
+}
+
+/* Center Stage Card & Large Preview Canvas */
+.pro-stage-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  height: 100%;
+  min-height: 410px;
+}
+
+.pro-stage-viewport {
+  flex: 1;
+  min-height: 290px;
+  background: #050609;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.pro-stage-canvas-wrap {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  cursor: grab;
+  max-height: 420px;
+}
+
+/* Left Panel Navigation Grid & Scroll Body */
+.pro-left-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.pro-left-tab-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
-  background: rgba(12, 15, 22, 0.98);
-  backdrop-filter: blur(16px);
-  border-top: 1px solid var(--border);
-  padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+  padding: 8px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
-.dock-tool-btn {
+.pro-left-tab-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  min-height: 44px;
+  min-height: 42px;
   padding: 5px 4px;
-  border-radius: 10px;
+  border-radius: 9px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
   font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
-.dock-tool-btn:hover {
-  background: var(--surface-2);
+.pro-left-tab-btn:hover {
+  background: var(--surface-3);
   color: var(--text);
 }
 
-.dock-tool-btn.active {
+.pro-left-tab-btn.active {
   background: var(--coral-soft);
   color: #ffd9cf;
   border-color: var(--coral);
 }
 
-/* Desktop Workstation Shell: Left Navigation Rail + Clean Active Page + Right Preview Stage */
+.pro-left-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+}
+
+/* 6-Track Premiere + CapCut Timeline */
+.pro-timeline-shell {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 220px;
+  overflow: hidden;
+}
+
+.pro-timeline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tool-btn:hover:not(:disabled) {
+  border-color: var(--indigo);
+}
+
+.tool-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.tool-btn.active {
+  background: var(--coral-soft);
+  color: #ffd9cf;
+  border-color: var(--coral);
+}
+
+.tool-btn.active-indigo {
+  background: var(--indigo-soft);
+  color: #e0e3ff;
+  border-color: var(--indigo);
+}
+
+.tool-btn.ai {
+  background: rgba(24, 214, 155, 0.12);
+  color: #a7f3d0;
+  border-color: rgba(24, 214, 155, 0.35);
+}
+
+.tool-btn.danger {
+  background: var(--crimson-soft);
+  color: var(--crimson);
+  border-color: rgba(255, 77, 106, 0.35);
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  margin: 0 2px;
+}
+
+.timeline-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pro-timeline-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.pro-track-labels {
+  width: 88px;
+  flex-shrink: 0;
+  background: var(--surface-2);
+  border-right: 1px solid var(--border);
+  padding: 4px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+.track-label-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.track-label-btn.video { height: 42px; border-left: 3px solid var(--coral); }
+.track-label-btn.audio { height: 26px; border-left: 3px solid var(--cyan); }
+.track-label-btn.music { height: 24px; border-left: 3px solid var(--safe); }
+.track-label-btn.sub { height: 22px; border-left: 3px solid var(--indigo); }
+.track-label-btn.fx { height: 22px; border-left: 3px solid var(--amber); }
+.track-label-btn.overlay { height: 22px; border-left: 3px solid #f472b6; }
+
+.pro-track-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: auto;
+  padding: 0 8px;
+  background: #0d1018;
+}
+
+.pro-lane {
+  position: relative;
+  width: 100%;
+  border-radius: 6px;
+  background: rgba(24, 29, 43, 0.72);
+  border: 1px solid rgba(38, 48, 71, 0.75);
+  overflow: hidden;
+}
+
+/* Draggable Floating Window */
+.floating-window {
+  position: fixed;
+  z-index: 55;
+  background: var(--surface);
+  border: 1.5px solid var(--indigo);
+  border-radius: 15px;
+  box-shadow: 0 22px 58px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 74px);
+  overflow: hidden;
+}
+
+.floating-window-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.floating-window-header:active {
+  cursor: grabbing;
+}
+
+.floating-window-body {
+  padding: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* Desktop Resizable 3-Pane Premiere Workstation */
 @media (min-width: 960px) {
-  .studio-shell {
+  .pro-shell {
     height: 100dvh;
     overflow: hidden;
   }
 
-  .studio-body {
+  .pro-desktop-workspace {
+    flex: 1;
+    min-height: 0;
+    padding: 8px 10px;
+    gap: 0;
+    overflow: hidden;
+  }
+
+  .pro-upper-split {
     flex: 1;
     min-height: 0;
     flex-direction: row;
     align-items: stretch;
-    padding: 12px 16px;
-    gap: 14px;
+    gap: 0;
     overflow: hidden;
   }
 
-  .capcut-dock-bar {
-    position: static;
-    width: 190px;
+  .pro-left-pane {
+    width: var(--left-pane-w, 370px);
     flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-start;
-    gap: 5px;
-    padding: 10px;
-    border-radius: 16px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    overflow-y: auto;
-  }
-
-  .dock-tool-btn {
-    flex-direction: row;
-    justify-content: flex-start;
-    min-height: 42px;
-    padding: 8px 11px;
-    font-size: 13px;
-    gap: 9px;
-    border-radius: 11px;
-  }
-
-  .studio-main-grid {
-    flex: 1;
     min-height: 0;
-    display: grid;
-    grid-template-columns: 1fr 410px;
-    gap: 14px;
-    align-items: stretch;
+  }
+
+  .pro-center-stage {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .pro-stage-card {
+    min-height: 0;
+  }
+
+  .pro-stage-viewport {
+    min-height: 0;
+  }
+
+  .pro-stage-canvas-wrap {
+    max-height: 100%;
+  }
+
+  .pro-bottom-timeline {
+    height: var(--timeline-h, 250px);
+    flex-shrink: 0;
+    min-height: 205px;
     overflow: hidden;
   }
 
-  .studio-main-grid.full-page {
-    grid-template-columns: 1fr;
+  .resize-handle-x {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 9px;
+    flex-shrink: 0;
+    cursor: col-resize;
+    user-select: none;
   }
 
-  .studio-page-col {
-    min-height: 0;
-    overflow-y: auto;
-    padding-right: 4px;
+  .resize-handle-x::after {
+    content: '';
+    width: 3px;
+    height: 44px;
+    border-radius: 999px;
+    background: var(--border);
+    transition: background 0.15s ease;
   }
 
-  .studio-stage-col {
-    min-height: 0;
-    overflow-y: auto;
-    padding-right: 2px;
+  .resize-handle-x:hover::after {
+    background: var(--coral);
   }
 
-  .tray-grid {
-    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  .resize-handle-y {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 9px;
+    flex-shrink: 0;
+    cursor: row-resize;
+    user-select: none;
   }
+
+  .resize-handle-y::after {
+    content: '';
+    width: 56px;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--border);
+    transition: background 0.15s ease;
+  }
+
+  .resize-handle-y:hover::after {
+    background: var(--coral);
+  }
+}
+
+.tray-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  align-items: start;
 }
 
 .panel-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 13px;
+  border-radius: 13px;
+  padding: 11px;
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 40px;
-  padding: 7px 13px;
-  border-radius: 11px;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 9px;
   border: 1px solid transparent;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
@@ -286,7 +560,7 @@ textarea {
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -315,11 +589,11 @@ textarea {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 5px 11px;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   background: var(--surface-2);
   color: var(--text-muted);
@@ -340,7 +614,6 @@ textarea {
   border-color: var(--indigo);
 }
 
-/* Replaced horizontal slide scrollbars with clean multi-line wrapping grids */
 .scroll-row,
 .wrap-row {
   display: flex;
@@ -351,13 +624,13 @@ textarea {
 
 .input-field {
   width: 100%;
-  min-height: 40px;
-  padding: 8px 11px;
-  border-radius: 10px;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .input-field:focus {
@@ -369,11 +642,11 @@ textarea {
 .stepper-box {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: 10px;
   padding: 7px 9px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .stepper-header {
@@ -401,10 +674,10 @@ textarea {
 }
 
 .stepper-btn {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-3);
   color: var(--text);
@@ -445,7 +718,7 @@ textarea {
 /* Click-to-seek non-slider progress bar */
 .seek-bar-track {
   position: relative;
-  height: 14px;
+  height: 12px;
   border-radius: 999px;
   background: var(--surface-3);
   border: 1px solid var(--border);
@@ -464,9 +737,9 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
-  border-radius: 8px;
-  font-size: 11px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  font-size: 10.5px;
   font-weight: 600;
   font-family: var(--font-mono);
   background: var(--surface-3);
@@ -491,7 +764,7 @@ textarea {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 65;
   background: rgba(5, 7, 11, 0.78);
   backdrop-filter: blur(6px);
   display: flex;
@@ -502,9 +775,11 @@ textarea {
 
 .modal-box {
   width: 100%;
-  max-width: 480px;
+  max-width: 520px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 22px;
-  padding: 20px;
+  border-radius: 18px;
+  padding: 18px;
 }

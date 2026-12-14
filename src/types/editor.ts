@@ -1,5 +1,18 @@
 export type TargetPlatform = 'reels' | 'tiktok' | 'shorts' | 'facebook' | 'youtube';
 export type ExportQuality = 'hd' | 'fhd' | 'qhd' | '4k';
+export type ProxyQuality = '360p' | '480p' | '720p';
+export type TimelineToolMode = 'select' | 'razor' | 'crop';
+export type SpeedRampPreset = 'none' | 'hero_ramp' | 'flash_burst' | 'slow_mo' | 'fast_cut';
+export type TemplateClipCount = 1 | 2 | 5 | 10 | 20 | 50;
+export type LeftPanelTab =
+  | 'media'
+  | 'audio'
+  | 'captions'
+  | 'templates'
+  | 'effects'
+  | 'transitions'
+  | 'stickers'
+  | 'assistant';
 
 export interface PlatformSpec {
   id: TargetPlatform;
@@ -373,6 +386,8 @@ export interface UserSettings {
   defaultLanguage: HeadlineLanguage;
   autoDucking: boolean;
   burnCaptionsByDefault: boolean;
+  proxyQuality?: ProxyQuality;
+  snapTimeline?: boolean;
 }
 
 export interface TikTokMediaItem {
@@ -1211,6 +1226,7 @@ export interface AiEnhancementSettings {
   shakeEffect: boolean;
   flashEffect: boolean;
   viralProgressBar: boolean;
+  beatSync?: boolean;
   particles: ParticleEffectType;
   zoomEffect: ZoomEffectType;
 }
@@ -1227,6 +1243,7 @@ export interface VideoClip {
   trimStart: number;
   trimEnd: number;
   speed: number;
+  speedRamp?: SpeedRampPreset;
   volume: number;
   muted: boolean;
   filter: ColorFilter;
@@ -1299,6 +1316,7 @@ export interface MusicTrack {
   durationSec: number;
   volume: number;
   startOffsetSec: number;
+  bpm?: number;
 }
 
 export interface HighlightSegment {

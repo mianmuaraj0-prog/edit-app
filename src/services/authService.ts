@@ -33,7 +33,9 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   defaultQuality: 'fhd',
   defaultLanguage: 'bilingual',
   autoDucking: true,
-  burnCaptionsByDefault: true
+  burnCaptionsByDefault: true,
+  proxyQuality: '360p',
+  snapTimeline: true
 };
 
 function loadUsersMap(): Record<string, StoredCredentialUser> {
