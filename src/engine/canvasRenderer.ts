@@ -134,6 +134,55 @@ export function getVideoBoxRect(canvasW: number, canvasH: number, background?: B
   return { boxX, boxY, boxW, boxH, vScale };
 }
 
+export interface OutgoingClipSource {
+  source: HTMLVideoElement | HTMLCanvasElement;
+  clip: VideoClip;
+}
+
+function drawFittedClipMedia(
+  ctx: CanvasRenderingContext2D,
+  media: HTMLVideoElement | HTMLCanvasElement,
+  clip: VideoClip,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number,
+  cropToFill: boolean,
+  enhancements: AiEnhancementSettings,
+  zoomScale: number,
+  offsetX: number,
+  offsetY: number
+) {
+  const mw = media instanceof HTMLVideoElement ? media.videoWidth : media.width;
+  const mh = media instanceof HTMLVideoElement ? media.videoHeight : media.height;
+  if (!mw || !mh) return;
+
+  const baseScale = cropToFill
+    ? Math.max(boxW / mw, boxH / mh) * zoomScale
+    : Math.min(boxW / mw, boxH / mh) * zoomScale;
+
+  const drawW = mw * baseScale;
+  const drawH = mh * baseScale;
+  const fx = enhancements.autoFaceFocus ? clip.focusX : 0.5;
+  const fy = enhancements.autoFaceFocus ? clip.focusY : 0.5;
+  let dx = boxX + boxW / 2 - fx * drawW;
+  let dy = boxY + boxH / 2 - fy * drawH;
+
+  if (cropToFill) {
+    dx = Math.min(boxX, Math.max(boxX + boxW - drawW, dx));
+    dy = Math.min(boxY, Math.max(boxY + boxH - drawH, dy));
+  }
+  dx += offsetX;
+  dy += offsetY;
+
+  ctx.filter = buildFilterString(clip, enhancements.autoColorGrade);
+  if (media instanceof HTMLVideoElement && clip.chromaKey?.enabled) {
+    drawChromaKeyedVideo(ctx, media, dx, dy, drawW, drawH, clip.chromaKey);
+  } else {
+    ctx.drawImage(media, dx, dy, drawW, drawH);
+  }
+}
+
 export function drawEnhancedFrame(
   ctx: CanvasRenderingContext2D,
   video: HTMLVideoElement,
@@ -146,7 +195,8 @@ export function drawEnhancedFrame(
   clipEffectiveDurSec: number,
   globalTimeSec: number,
   background?: BackgroundConfig,
-  isVideoBoxSelected = false
+  isVideoBoxSelected = false,
+  outgoing?: OutgoingClipSource | null
 ) {
   const vw = video.videoWidth || canvasW;
   const vh = video.videoHeight || canvasH;
@@ -157,9 +207,10 @@ export function drawEnhancedFrame(
   const isFrameBox = vScale < 0.99 || (background?.videoHeightScale ?? 1) < 0.99;
   const cornerR = background && isFrameBox ? background.videoCornerRadius * scaleFactor : 0;
 
-  const transDur = Math.min(clip.transitionDuration, clipEffectiveDurSec * 0.6);
-  const transP =
+  const transDur = Math.min(clip.transitionDuration, clipEffectiveDurSec * 0.65);
+  const rawTransP =
     clip.transitionIn === 'none' || transDur <= 0 ? 1 : Math.min(1, localElapsedSec / transDur);
+  const easedP = 1 - Math.pow(1 - rawTransP, 3);
 
   let zoomScale = 1;
   const clipProgress = Math.min(1, localElapsedSec / Math.max(0.2, clipEffectiveDurSec));
@@ -174,13 +225,46 @@ export function drawEnhancedFrame(
 
   let alpha = 1;
   let slideOffsetX = 0;
-  if (clip.transitionIn === 'crossfade') {
-    alpha = transP;
+  let slideOffsetY = 0;
+  let outOffsetX = 0;
+  let outOffsetY = 0;
+  let outAlpha = 0;
+
+  if (clip.transitionIn === 'crossfade' || clip.transitionIn === 'cinemaDissolve') {
+    const sineP = 0.5 - 0.5 * Math.cos(rawTransP * Math.PI);
+    alpha = sineP;
+    outAlpha = 1 - sineP;
+    if (clip.transitionIn === 'cinemaDissolve' && rawTransP < 1) {
+      zoomScale *= 1.03 - sineP * 0.03;
+    }
   } else if (clip.transitionIn === 'slideLeft') {
-    slideOffsetX = (1 - transP) * boxW * 0.42;
+    slideOffsetX = (1 - easedP) * boxW;
+    outOffsetX = -easedP * boxW;
+    outAlpha = rawTransP < 1 ? 1 : 0;
+  } else if (clip.transitionIn === 'slideRight') {
+    slideOffsetX = -(1 - easedP) * boxW;
+    outOffsetX = easedP * boxW;
+    outAlpha = rawTransP < 1 ? 1 : 0;
+  } else if (clip.transitionIn === 'slideUp') {
+    slideOffsetY = (1 - easedP) * boxH;
+    outOffsetY = -easedP * boxH;
+    outAlpha = rawTransP < 1 ? 1 : 0;
+  } else if (clip.transitionIn === 'slideDown') {
+    slideOffsetY = -(1 - easedP) * boxH;
+    outOffsetY = easedP * boxH;
+    outAlpha = rawTransP < 1 ? 1 : 0;
   } else if (clip.transitionIn === 'zoomPop') {
-    zoomScale *= 1.18 - transP * 0.18;
-    alpha = Math.min(1, transP * 1.4);
+    zoomScale *= 1.2 - easedP * 0.2;
+    alpha = Math.min(1, rawTransP * 1.45);
+    outAlpha = Math.max(0, 1 - rawTransP * 1.45);
+  } else if (clip.transitionIn === 'glitchRgb' || clip.transitionIn === 'glitchSlice') {
+    if (rawTransP < 0.42 && outgoing) {
+      alpha = 0;
+      outAlpha = 1;
+    } else {
+      alpha = 1;
+      outAlpha = 0;
+    }
   }
 
   let shakeX = 0;
@@ -191,21 +275,12 @@ export function drawEnhancedFrame(
     shakeY = Math.cos(globalTimeSec * 48) * 7 * decay;
   }
 
-  const baseScale = cropToFill
-    ? Math.max(boxW / vw, boxH / vh) * zoomScale
-    : Math.min(boxW / vw, boxH / vh) * zoomScale;
-
-  const drawW = vw * baseScale;
-  const drawH = vh * baseScale;
-
-  const fx = enhancements.autoFaceFocus ? clip.focusX : 0.5;
-  const fy = enhancements.autoFaceFocus ? clip.focusY : 0.5;
-  let dx = boxX + boxW / 2 - fx * drawW + slideOffsetX + shakeX;
-  let dy = boxY + boxH / 2 - fy * drawH + shakeY;
-
-  if (cropToFill) {
-    dx = Math.min(boxX, Math.max(boxX + boxW - drawW, dx)) + slideOffsetX + shakeX;
-    dy = Math.min(boxY, Math.max(boxY + boxH - drawH, dy)) + shakeY;
+  const isGlitching =
+    (clip.transitionIn === 'glitchRgb' || clip.transitionIn === 'glitchSlice') && rawTransP < 1;
+  if (isGlitching) {
+    const gIntensity = Math.sin(rawTransP * Math.PI);
+    shakeX += Math.sin(globalTimeSec * 92) * 14 * scaleFactor * gIntensity;
+    shakeY += Math.cos(globalTimeSec * 77) * 5 * scaleFactor * gIntensity;
   }
 
   ctx.save();
@@ -220,19 +295,113 @@ export function drawEnhancedFrame(
     ctx.clip();
   }
 
-  ctx.globalAlpha = alpha;
-  ctx.filter = buildFilterString(clip, enhancements.autoColorGrade);
-
-  if (clip.chromaKey?.enabled) {
-    drawChromaKeyedVideo(ctx, video, dx, dy, drawW, drawH, clip.chromaKey);
-  } else {
-    ctx.drawImage(video, dx, dy, drawW, drawH);
+  // Draw outgoing clip behind incoming clip during transition overlap
+  if (outgoing && rawTransP < 1 && outAlpha > 0.01) {
+    ctx.save();
+    ctx.globalAlpha = outAlpha;
+    drawFittedClipMedia(
+      ctx,
+      outgoing.source,
+      outgoing.clip,
+      boxX,
+      boxY,
+      boxW,
+      boxH,
+      cropToFill,
+      enhancements,
+      1,
+      outOffsetX + shakeX,
+      outOffsetY + shakeY
+    );
+    ctx.restore();
   }
 
-  if (enhancements.motionBlur && (transP < 0.9 || enhancements.shakeEffect) && !clip.chromaKey?.enabled) {
-    ctx.globalAlpha = 0.22 * alpha;
-    ctx.drawImage(video, dx - 12, dy, drawW, drawH);
-    ctx.drawImage(video, dx + 12, dy, drawW, drawH);
+  // Draw incoming clip
+  const baseScale = cropToFill
+    ? Math.max(boxW / vw, boxH / vh) * zoomScale
+    : Math.min(boxW / vw, boxH / vh) * zoomScale;
+
+  const drawW = vw * baseScale;
+  const drawH = vh * baseScale;
+
+  const fx = enhancements.autoFaceFocus ? clip.focusX : 0.5;
+  const fy = enhancements.autoFaceFocus ? clip.focusY : 0.5;
+  let dx = boxX + boxW / 2 - fx * drawW;
+  let dy = boxY + boxH / 2 - fy * drawH;
+
+  if (cropToFill) {
+    dx = Math.min(boxX, Math.max(boxX + boxW - drawW, dx));
+    dy = Math.min(boxY, Math.max(boxY + boxH - drawH, dy));
+  }
+  dx += slideOffsetX + shakeX;
+  dy += slideOffsetY + shakeY;
+
+  if (alpha > 0.01) {
+    ctx.globalAlpha = alpha;
+    ctx.filter = buildFilterString(clip, enhancements.autoColorGrade);
+
+    if (clip.chromaKey?.enabled) {
+      drawChromaKeyedVideo(ctx, video, dx, dy, drawW, drawH, clip.chromaKey);
+    } else {
+      ctx.drawImage(video, dx, dy, drawW, drawH);
+    }
+
+    if (enhancements.motionBlur && (rawTransP < 0.9 || enhancements.shakeEffect) && !clip.chromaKey?.enabled) {
+      ctx.globalAlpha = 0.22 * alpha;
+      ctx.drawImage(video, dx - 12, dy, drawW, drawH);
+      ctx.drawImage(video, dx + 12, dy, drawW, drawH);
+    }
+  }
+
+  // Digital RGB / Slice Glitch visual pass
+  if (isGlitching) {
+    ctx.filter = 'none';
+    const pulse = Math.sin(rawTransP * Math.PI);
+    const activeMedia = rawTransP < 0.42 && outgoing ? outgoing.source : video;
+    const stripCount = clip.transitionIn === 'glitchSlice' ? 9 : 6;
+
+    for (let s = 0; s < stripCount; s++) {
+      const seed = Math.sin((s + 1) * 31.7 + Math.floor(globalTimeSec * 45) * 12.3);
+      if (Math.abs(seed) < 0.25) continue;
+      const syRatio = ((s + 0.15) / stripCount) % 1;
+      const sliceH = (boxH / stripCount) * (0.45 + Math.abs(seed) * 0.7);
+      const sliceY = boxY + syRatio * (boxH - sliceH);
+      const shiftX = seed * (clip.transitionIn === 'glitchSlice' ? 38 : 24) * scaleFactor * pulse;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(boxX, sliceY, boxW, sliceH);
+      ctx.clip();
+      ctx.globalAlpha = 0.55 * pulse;
+      if (activeMedia instanceof HTMLVideoElement) {
+        ctx.drawImage(activeMedia, dx + shiftX, dy, drawW, drawH);
+      } else {
+        ctx.drawImage(activeMedia, boxX + shiftX, boxY, boxW, boxH);
+      }
+      ctx.fillStyle = s % 2 === 0 ? 'rgba(42, 212, 232, 0.22)' : 'rgba(255, 77, 106, 0.24)';
+      ctx.fillRect(boxX, sliceY, boxW, Math.max(3 * scaleFactor, sliceH * 0.35));
+      ctx.restore();
+    }
+
+    // Subtle CRT scanline flash
+    ctx.save();
+    ctx.globalAlpha = 0.18 * pulse;
+    ctx.fillStyle = '#000';
+    for (let y = boxY; y < boxY + boxH; y += Math.max(4, Math.round(6 * scaleFactor))) {
+      ctx.fillRect(boxX, y, boxW, Math.max(1, Math.round(2 * scaleFactor)));
+    }
+    ctx.restore();
+  }
+
+  // Cinematic Dissolve warm filmic bloom at transition midpoint
+  if (clip.transitionIn === 'cinemaDissolve' && rawTransP < 1) {
+    const bloom = Math.sin(rawTransP * Math.PI) * 0.24;
+    ctx.save();
+    ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = `rgba(255, 214, 150, ${bloom.toFixed(3)})`;
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.restore();
   }
 
   // Cinematic film split-tone & gentle radial vignette inside the clipped video box
@@ -246,7 +415,7 @@ export function drawEnhancedFrame(
 
   if (applyCinematicFinish) {
     ctx.filter = 'none';
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = Math.max(alpha, outAlpha, 0.85);
 
     // Warm highlight / cool shadow split-tone via soft-light
     ctx.save();
@@ -294,9 +463,10 @@ export function drawEnhancedFrame(
     ctx.restore();
   }
 
-  if (clip.transitionIn === 'fadeBlack' && transP < 1) {
+  if (clip.transitionIn === 'fadeBlack' && rawTransP < 1) {
+    const blackAlpha = outgoing ? Math.sin(rawTransP * Math.PI) : 1 - rawTransP;
     ctx.save();
-    ctx.fillStyle = `rgba(0,0,0,${1 - transP})`;
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0, Math.min(1, blackAlpha)).toFixed(3)})`;
     ctx.fillRect(boxX, boxY, boxW, boxH);
     ctx.restore();
   }

@@ -1633,7 +1633,130 @@ export const REEL_TEMPLATES: ReelTemplateSpec[] = [
   }
 ];
 
-export type TransitionType = 'none' | 'crossfade' | 'fadeBlack' | 'slideLeft' | 'zoomPop' | 'flashCut';
+export type TransitionCategory = 'dissolve' | 'glitch' | 'slide' | 'basic';
+
+export type TransitionType =
+  | 'none'
+  | 'crossfade'
+  | 'cinemaDissolve'
+  | 'fadeBlack'
+  | 'flashCut'
+  | 'glitchRgb'
+  | 'glitchSlice'
+  | 'slideLeft'
+  | 'slideRight'
+  | 'slideUp'
+  | 'slideDown'
+  | 'zoomPop';
+
+export interface TransitionPresetSpec {
+  id: TransitionType;
+  label: string;
+  category: TransitionCategory;
+  description: string;
+  defaultDuration: number;
+  accent: string;
+}
+
+export const TRANSITION_PRESETS: TransitionPresetSpec[] = [
+  {
+    id: 'none',
+    label: 'Hard Cut',
+    category: 'basic',
+    description: 'Instant clean frame cut with zero overlap',
+    defaultDuration: 0.25,
+    accent: '#9aa5be'
+  },
+  {
+    id: 'crossfade',
+    label: 'Cross Dissolve',
+    category: 'dissolve',
+    description: 'Smooth overlapping blend between consecutive clips',
+    defaultDuration: 0.55,
+    accent: '#2ad4e8'
+  },
+  {
+    id: 'cinemaDissolve',
+    label: 'Cinematic Dissolve',
+    category: 'dissolve',
+    description: 'Warm filmic exposure bloom & silky slow dissolve',
+    defaultDuration: 0.75,
+    accent: '#f5b731'
+  },
+  {
+    id: 'fadeBlack',
+    label: 'Dip to Black',
+    category: 'dissolve',
+    description: 'Classic broadcast dip to black and reveal',
+    defaultDuration: 0.6,
+    accent: '#7b88ff'
+  },
+  {
+    id: 'flashCut',
+    label: 'Flash Dissolve',
+    category: 'dissolve',
+    description: 'High-energy white camera flash pulse across cut',
+    defaultDuration: 0.35,
+    accent: '#ffffff'
+  },
+  {
+    id: 'glitchRgb',
+    label: 'RGB Glitch',
+    category: 'glitch',
+    description: 'Chromatic red/cyan channel split & horizontal jitter',
+    defaultDuration: 0.4,
+    accent: '#ff4d6a'
+  },
+  {
+    id: 'glitchSlice',
+    label: 'Cyber Glitch',
+    category: 'glitch',
+    description: 'Digital slice tear, scanlines & rapid signal snap',
+    defaultDuration: 0.45,
+    accent: '#18d69b'
+  },
+  {
+    id: 'slideLeft',
+    label: 'Slide Left',
+    category: 'slide',
+    description: 'Outgoing clip glides left as next clip pushes in',
+    defaultDuration: 0.45,
+    accent: '#ff5e3a'
+  },
+  {
+    id: 'slideRight',
+    label: 'Slide Right',
+    category: 'slide',
+    description: 'Outgoing clip glides right as next clip sweeps in',
+    defaultDuration: 0.45,
+    accent: '#ff5e3a'
+  },
+  {
+    id: 'slideUp',
+    label: 'Slide Up',
+    category: 'slide',
+    description: 'Vertical upward whip push between scenes',
+    defaultDuration: 0.45,
+    accent: '#7b88ff'
+  },
+  {
+    id: 'slideDown',
+    label: 'Slide Down',
+    category: 'slide',
+    description: 'Smooth downward curtain slide into next clip',
+    defaultDuration: 0.45,
+    accent: '#2ad4e8'
+  },
+  {
+    id: 'zoomPop',
+    label: 'Zoom Push',
+    category: 'slide',
+    description: 'Dynamic punch-in zoom transition with soft blend',
+    defaultDuration: 0.4,
+    accent: '#f5b731'
+  }
+];
+
 export type ColorFilter =
   | 'natural'
   | 'vibrant'
