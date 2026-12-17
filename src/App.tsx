@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, PanelBottom, PanelTop, Subtitles, Upload } from 'lucide-react';
+import { Download, Layers, PanelBottom, PanelTop, Subtitles, Upload, X } from 'lucide-react';
 import { JacketStudioControls, StudioToolTab } from './components/JacketStudioControls';
+import { JacketStudioPage } from './components/JacketStudioPage';
 import { SimpleReelPreview } from './components/SimpleReelPreview';
 import { generateReelAiContent } from './engine/reelAutoGenerator';
 import { exportTimelineVideo } from './engine/videoExporter';
@@ -50,6 +51,7 @@ export function App() {
   const createdBlobUrlsRef = useRef<Set<string>>(new Set());
   const hydratedClipIdsRef = useRef<Set<string>>(new Set());
 
+  const [studioMode, setStudioMode] = useState<'video_reel' | 'jacket_studio'>('video_reel');
   const [activeTab, setActiveTab] = useState<StudioToolTab>('top_jacket');
   const [clip, setClip] = useState<VideoClip | null>(null);
   const [cropToFill, setCropToFill] = useState(true);
@@ -265,6 +267,49 @@ export function App() {
     }
   };
 
+  const handleUseJacketInVideoEditor = useCallback((transparentPngUrl: string, projectName: string) => {
+    createdBlobUrlsRef.current.add(transparentPngUrl);
+    setFrame((prev) => {
+      if (prev.customFrameUrl && createdBlobUrlsRef.current.has(prev.customFrameUrl)) {
+        URL.revokeObjectURL(prev.customFrameUrl);
+        createdBlobUrlsRef.current.delete(prev.customFrameUrl);
+      }
+      return {
+        ...prev,
+        customFrameUrl: transparentPngUrl,
+        customFrameOpacity: 1,
+        topBanner: { ...prev.topBanner, enabled: false },
+        bottomBanner: { ...prev.bottomBanner, enabled: false }
+      };
+    });
+    setStudioMode('video_reel');
+    setNotice(`Applied "${projectName}" transparent PNG jacket to Video Studio.`);
+  }, []);
+
+  const handleClearCustomJacketOverlay = useCallback(() => {
+    setFrame((prev) => {
+      if (prev.customFrameUrl && createdBlobUrlsRef.current.has(prev.customFrameUrl)) {
+        URL.revokeObjectURL(prev.customFrameUrl);
+        createdBlobUrlsRef.current.delete(prev.customFrameUrl);
+      }
+      return {
+        ...prev,
+        customFrameUrl: null,
+        topBanner: { ...prev.topBanner, enabled: true },
+        bottomBanner: { ...prev.bottomBanner, enabled: true }
+      };
+    });
+  }, []);
+
+  if (studioMode === 'jacket_studio') {
+    return (
+      <JacketStudioPage
+        onExitToVideoEditor={() => setStudioMode('video_reel')}
+        onUseJacketInVideoEditor={handleUseJacketInVideoEditor}
+      />
+    );
+  }
+
   return (
     <div
       className="simple-shell"
@@ -282,7 +327,7 @@ export function App() {
         onChange={(e) => handleVideoFiles(e.target.files)}
       />
 
-      {/* Clean Top Bar: Brand + Strictly 5 Main Buttons */}
+      {/* Clean Top Bar: Brand + CREATE JACKET ONLY + 5 Main Reel Actions */}
       <header className="simple-topbar">
         <div className="simple-brand">
           <img src="/icons/icon-192.png" alt="ClipCraft AI" className="brand-icon" />
@@ -295,6 +340,16 @@ export function App() {
         <nav className="five-btn-bar" aria-label="Main Studio Actions">
           <button
             type="button"
+            className="five-btn jacket-maker"
+            data-testid="create-jacket-only-btn"
+            onClick={() => setStudioMode('jacket_studio')}
+          >
+            <Layers size={16} />
+            <span>CREATE JACKET ONLY</span>
+          </button>
+
+          <button
+            type="button"
             className="five-btn upload"
             onClick={triggerUpload}
           >
@@ -305,7 +360,10 @@ export function App() {
           <button
             type="button"
             className={`five-btn ${activeTab === 'top_jacket' ? 'active' : ''}`}
-            onClick={() => setActiveTab('top_jacket')}
+            onClick={() => {
+              if (frame.customFrameUrl) handleClearCustomJacketOverlay();
+              setActiveTab('top_jacket');
+            }}
           >
             <PanelTop size={16} />
             <span>Edit Top Jacket</span>
@@ -314,7 +372,10 @@ export function App() {
           <button
             type="button"
             className={`five-btn ${activeTab === 'bottom_jacket' ? 'active' : ''}`}
-            onClick={() => setActiveTab('bottom_jacket')}
+            onClick={() => {
+              if (frame.customFrameUrl) handleClearCustomJacketOverlay();
+              setActiveTab('bottom_jacket');
+            }}
           >
             <PanelBottom size={16} />
             <span>Edit Bottom Jacket</span>
@@ -339,6 +400,30 @@ export function App() {
           </button>
         </nav>
       </header>
+
+      {frame.customFrameUrl && (
+        <div className="simple-notice" role="status">
+          <span>
+            Custom Transparent PNG Jacket overlay is active. Video plays through the transparent center.
+          </span>
+          <div className="wrap-row">
+            <button
+              type="button"
+              className="chip active"
+              onClick={() => setStudioMode('jacket_studio')}
+            >
+              Edit in Jacket Studio
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={handleClearCustomJacketOverlay}
+            >
+              <X size={13} /> Switch to Classic Banners
+            </button>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div className="simple-notice" role="status">

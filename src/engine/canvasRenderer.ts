@@ -625,7 +625,8 @@ export function drawFrameSystem(
   globalTimeSec: number,
   frame: FrameSystemConfig,
   imageMap: Map<string, HTMLImageElement>,
-  customFonts: CustomFontAsset[] = []
+  customFonts: CustomFontAsset[] = [],
+  entranceProgress = 1
 ) {
   const scaleFactor = canvasW / 720;
 
@@ -642,12 +643,12 @@ export function drawFrameSystem(
 
   // 2. Top Banner Frame
   if (frame.topBanner.enabled) {
-    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.topBanner, 'top', imageMap, customFonts);
+    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.topBanner, 'top', imageMap, customFonts, entranceProgress);
   }
 
   // 3. Bottom Banner Frame
   if (frame.bottomBanner.enabled) {
-    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.bottomBanner, 'bottom', imageMap, customFonts);
+    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.bottomBanner, 'bottom', imageMap, customFonts, entranceProgress);
   }
 
   // 4. Left Overlay Area
@@ -804,16 +805,30 @@ function drawSingleBanner(
   banner: HeadlineBannerConfig,
   position: 'top' | 'bottom',
   imageMap: Map<string, HTMLImageElement>,
-  customFonts: CustomFontAsset[]
+  customFonts: CustomFontAsset[],
+  entranceProgress = 1
 ) {
   const isTop = position === 'top';
   const fontSpec = resolveFontSpec(banner.fontFamily, customFonts);
   const fontPx = Math.round(banner.fontSize * scaleFactor);
   const fontWeight = banner.bold === false ? '400' : '700';
   const tagFontPx = Math.round(16 * scaleFactor);
-  const { boxX: marginX, boxY, boxW, boxH, stretch } = getJacketBoxRect(canvasW, canvasH, banner, position);
+  const { boxX: marginX, boxY: targetBoxY, boxW, boxH, stretch } = getJacketBoxRect(canvasW, canvasH, banner, position);
+
+  const clampedP = Math.max(0, Math.min(1, entranceProgress));
+  const eased = 1 - Math.pow(1 - clampedP, 3);
+  const slideDelta =
+    clampedP < 1
+      ? isTop
+        ? -(targetBoxY + boxH + 12 * scaleFactor) * (1 - eased)
+        : (canvasH - targetBoxY + 12 * scaleFactor) * (1 - eased)
+      : 0;
+  const boxY = targetBoxY + slideDelta;
 
   ctx.save();
+  if (clampedP < 1) {
+    ctx.globalAlpha = 0.25 + 0.75 * eased;
+  }
   ctx.font = `${fontWeight} ${fontPx}px ${fontSpec.css}`;
   const isRtl = hasRtlChars(banner.text) || Boolean(fontSpec.rtlDefault);
   ctx.direction = isRtl ? 'rtl' : 'ltr';

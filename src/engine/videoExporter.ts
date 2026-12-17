@@ -375,7 +375,8 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
 
           drawImageOverlays(ctx, renderW, renderH, globalTime, imageOverlays, imageMap);
 
-          drawFrameSystem(ctx, renderW, renderH, globalTime, frame, imageMap, customFonts);
+          const entranceProgress = Math.min(1, Math.max(0, globalTime / 0.6));
+          drawFrameSystem(ctx, renderW, renderH, globalTime, frame, imageMap, customFonts, entranceProgress);
 
           drawMotionGraphics(ctx, renderW, renderH, globalTime, motionGraphics);
 

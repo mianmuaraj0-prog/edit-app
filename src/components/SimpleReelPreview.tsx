@@ -126,6 +126,7 @@ export const SimpleReelPreview: React.FC<SimpleReelPreviewProps> = ({
   const isMutedRef = useRef(false);
   const volumeRef = useRef(1);
   const scrubbingRef = useRef(false);
+  const playStartedAtMsRef = useRef(0);
 
   const clipDuration = clip
     ? getEffectiveClipDuration(clip.trimStart, Math.max(clip.trimEnd, clip.durationSec), clip.speed)
@@ -268,7 +269,10 @@ export const SimpleReelPreview: React.FC<SimpleReelPreviewProps> = ({
       ctx.restore();
     }
 
-    drawFrameSystem(ctx, PREVIEW_W, PREVIEW_H, tSec, activeFrame, imageMapRef.current, []);
+    const entranceProgress = isPlayingRef.current
+      ? Math.min(1, Math.max(0, (performance.now() - playStartedAtMsRef.current) / 600))
+      : 1;
+    drawFrameSystem(ctx, PREVIEW_W, PREVIEW_H, tSec, activeFrame, imageMapRef.current, [], entranceProgress);
 
     const previewBarRatio = !isPlayingRef.current && tSec < 0.04 ? 0.38 : undefined;
     drawOverlaysCaptionsAndBar(
@@ -386,6 +390,7 @@ export const SimpleReelPreview: React.FC<SimpleReelPreviewProps> = ({
       return;
     }
 
+    playStartedAtMsRef.current = performance.now();
     const active = latestPropsRef.current.clip;
     if (!active) return;
 
@@ -533,6 +538,7 @@ export const SimpleReelPreview: React.FC<SimpleReelPreviewProps> = ({
     videoRef.current.currentTime = clip.trimStart;
     playheadRef.current = 0;
     setPlayheadSec(0);
+    playStartedAtMsRef.current = performance.now();
     setIsPlaying(true);
   };
 
