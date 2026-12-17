@@ -2,74 +2,35 @@ import { EnergyPoint, HeadlineBannerConfig, SceneSegment, VideoClip } from '../t
 import { analyzeFileAudioEnergy } from './audioEngine';
 import { hasRtlChars } from './canvasRenderer';
 
-export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
-  const url = URL.createObjectURL(file);
+export function isSupportedVideoFile(file: File): boolean {
+  const mime = (file.type || '').toLowerCase();
+  if (mime.startsWith('video/')) return true;
+  return /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name);
+}
 
-  const meta = await new Promise<{ duration: number; width: number; height: number; thumb: string }>(
-    (resolve, reject) => {
-      const video = document.createElement('video');
-      video.preload = 'metadata';
-      video.muted = true;
-      video.playsInline = true;
-      video.src = url;
-
-      const cleanup = () => {
-        video.onloadedmetadata = null;
-        video.onseeked = null;
-        video.onerror = null;
-      };
-
-      video.onerror = () => {
-        cleanup();
-        reject(new Error(`Unable to read video file "${file.name}".`));
-      };
-
-      video.onloadedmetadata = () => {
-        const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 5;
-        video.currentTime = Math.min(duration * 0.25, 1.5);
-      };
-
-      video.onseeked = () => {
-        const w = video.videoWidth || 1080;
-        const h = video.videoHeight || 1920;
-        const canvas = document.createElement('canvas');
-        const scale = Math.min(1, 360 / Math.max(w, h));
-        canvas.width = Math.max(1, Math.round(w * scale));
-        canvas.height = Math.max(1, Math.round(h * scale));
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        }
-        const thumb = canvas.toDataURL('image/jpeg', 0.8);
-        const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 5;
-        cleanup();
-        resolve({ duration, width: w, height: h, thumb });
-      };
-    }
-  );
-
-  const baseClip: VideoClip = {
+export function createFastInitialClip(file: File, objectUrl: string): VideoClip {
+  return {
     id: crypto.randomUUID(),
     name: file.name,
     file,
-    url,
-    durationSec: meta.duration,
-    width: meta.width,
-    height: meta.height,
-    thumbnailUrl: meta.thumb,
+    url: objectUrl,
+    durationSec: 0,
+    width: 0,
+    height: 0,
+    thumbnailUrl: '',
     trimStart: 0,
-    trimEnd: meta.duration,
+    trimEnd: 0,
     speed: 1,
     volume: 1,
     muted: false,
-    filter: 'cinemaWarm',
-    transitionIn: 'crossfade',
-    transitionDuration: 0.4,
+    filter: 'natural',
+    transitionIn: 'none',
+    transitionDuration: 0,
     focusX: 0.5,
-    focusY: 0.42,
-    brightnessBoost: 1.04,
-    contrastBoost: 1.12,
-    saturationBoost: 1.12,
+    focusY: 0.5,
+    brightnessBoost: 1,
+    contrastBoost: 1,
+    saturationBoost: 1,
     chromaKey: {
       enabled: false,
       keyColor: 'green',
@@ -78,16 +39,107 @@ export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
       smoothness: 0.08
     }
   };
+}
 
-  // Automatically balance brightness, contrast, saturation & speaker focus on import
-  const analyzed = await analyzeFrameColorAndFocus(baseClip);
+export async function inspectUploadedVideo(file: File): Promise<VideoClip> {
+  if (!isSupportedVideoFile(file)) {
+    throw new Error(`Unsupported file "${file.name}". Please upload an MP4, MOV, or WebM video.`);
+  }
+
+  const url = URL.createObjectURL(file);
+  const meta = await new Promise<{ duration: number; width: number; height: number; thumb: string }>(
+    (resolve, reject) => {
+      const video = document.createElement('video');
+      video.preload = 'auto';
+      video.muted = true;
+      video.playsInline = true;
+      let settled = false;
+
+      const cleanup = () => {
+        video.onloadedmetadata = null;
+        video.onloadeddata = null;
+        video.oncanplay = null;
+        video.onerror = null;
+        video.removeAttribute('src');
+        video.load();
+      };
+
+      const fail = (msg: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        cleanup();
+        reject(new Error(msg));
+      };
+
+      const finish = () => {
+        if (settled) return;
+        const w = video.videoWidth;
+        const h = video.videoHeight;
+        if (!w || !h) {
+          fail(
+            `This browser cannot decode the video codec inside "${file.name}". Please try an H.264 MP4 or WebM file.`
+          );
+          return;
+        }
+        settled = true;
+        clearTimeout(timeoutId);
+        const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 5;
+        let thumb = '';
+        try {
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(1, 360 / Math.max(w, h));
+          canvas.width = Math.max(1, Math.round(w * scale));
+          canvas.height = Math.max(1, Math.round(h * scale));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            thumb = canvas.toDataURL('image/jpeg', 0.75);
+          }
+        } catch {
+          // ignore thumbnail capture errors
+        }
+        cleanup();
+        resolve({ duration, width: w, height: h, thumb });
+      };
+
+      const timeoutId = setTimeout(() => {
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          finish();
+        } else {
+          fail(`Timed out loading "${file.name}". Please check the file format (MP4, MOV, or WebM).`);
+        }
+      }, 6000);
+
+      video.onerror = () => {
+        fail(`Unsupported or corrupted video "${file.name}". Try H.264 MP4 or WebM.`);
+      };
+
+      video.onloadeddata = () => {
+        if (video.readyState >= 2) finish();
+      };
+
+      video.oncanplay = () => {
+        finish();
+      };
+
+      video.onloadedmetadata = () => {
+        if (video.readyState >= 2 && video.videoWidth > 0) {
+          finish();
+        }
+      };
+
+      video.src = url;
+    }
+  );
+
   return {
-    ...baseClip,
-    focusX: analyzed.focusX,
-    focusY: analyzed.focusY,
-    brightnessBoost: analyzed.brightnessBoost,
-    contrastBoost: analyzed.contrastBoost,
-    saturationBoost: analyzed.saturationBoost
+    ...createFastInitialClip(file, url),
+    durationSec: meta.duration,
+    width: meta.width,
+    height: meta.height,
+    thumbnailUrl: meta.thumb,
+    trimEnd: meta.duration
   };
 }
 

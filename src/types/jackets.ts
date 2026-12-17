@@ -71,6 +71,15 @@ export const BG_COLOR_SWATCHES = [
   '#111827'
 ];
 
+export const PROGRESS_BAR_GRADIENTS: Array<{ label: string; startColor: string; endColor: string }> = [
+  { label: 'Coral Gold', startColor: '#ff5e3a', endColor: '#facc15' },
+  { label: 'Emerald Cyan', startColor: '#10b981', endColor: '#22d3ee' },
+  { label: 'TikTok Neon', startColor: '#25f4ee', endColor: '#fe2c55' },
+  { label: 'Breaking Fire', startColor: '#ef4444', endColor: '#facc15' },
+  { label: 'Royal Violet', startColor: '#a855f7', endColor: '#38bdf8' },
+  { label: 'Islamic Gold', startColor: '#f59e0b', endColor: '#fef08a' }
+];
+
 function makeFixedBanner(opts: {
   text: string;
   bgColor: string;
@@ -85,18 +94,26 @@ function makeFixedBanner(opts: {
     tag: '',
     text: opts.text,
     bgColor: opts.bgColor,
+    bgImageUrl: null,
     textColor: opts.textColor,
     accentColor: opts.accentColor,
     fontFamily: opts.fontFamily,
     fontSize: opts.fontSize,
+    bold: true,
+    shadowEnabled: true,
     strokeColor: opts.strokeColor || '#000000',
     strokeWidth: 2,
-    shadowBlur: 6,
+    shadowBlur: 8,
     tickerScroll: false,
-    heightScale: 1.18,
+    heightScale: 1,
+    heightRatio: 0.175,
     fullWidthStretch: true,
     offsetY: 0,
-    rotation: 0
+    rotation: 0,
+    overlayImageUrl: null,
+    overlayImageScale: 0.72,
+    overlayImageX: 0.12,
+    overlayImageY: 0.5
   };
 }
 
@@ -109,7 +126,8 @@ function makeFixedBackground(gradientStart: string, gradientEnd: string, borderC
     gradientAngle: 180,
     imageUrl: null,
     videoScale: 1,
-    videoHeightScale: 0.65,
+    videoHeightScale: 1,
+    videoZoom: 1,
     videoOffsetX: 0,
     videoOffsetY: 0,
     videoRotation: 0,

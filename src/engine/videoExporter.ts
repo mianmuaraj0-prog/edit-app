@@ -11,6 +11,7 @@ import {
   MotionGraphicItem,
   MusicTrack,
   PLATFORM_SPECS,
+  ProgressBarConfig,
   SfxEvent,
   StickerOverlay,
   TargetPlatform,
@@ -45,6 +46,7 @@ export interface ExportOptions {
   stickers: StickerOverlay[];
   captions: CaptionSegment[];
   captionStyle?: CaptionStyleConfig;
+  progressBar?: ProgressBarConfig;
   customFonts?: CustomFontAsset[];
   burnCaptions: boolean;
   sfxEvents: SfxEvent[];
@@ -79,6 +81,7 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
     stickers,
     captions,
     captionStyle,
+    progressBar,
     customFonts,
     burnCaptions,
     sfxEvents,
@@ -121,6 +124,10 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
   const urlsToPreload = [
     ...imageOverlays.map((ov) => ov.url),
     frame.customFrameUrl,
+    frame.topBanner.bgImageUrl,
+    frame.topBanner.overlayImageUrl,
+    frame.bottomBanner.bgImageUrl,
+    frame.bottomBanner.overlayImageUrl,
     frame.logoArea.imageUrl,
     frame.watermark.imageUrl,
     frame.leftOverlay.imageUrl,
@@ -255,12 +262,39 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
         // Fallback
       }
 
+      await audioCtx.resume().catch(() => undefined);
+
       await new Promise<void>((resolve, reject) => {
-        videoEl.onloadedmetadata = () => {
-          videoEl.currentTime = clip.trimStart;
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeoutId);
+          resolve();
         };
-        videoEl.onseeked = () => resolve();
-        videoEl.onerror = () => reject(new Error(`Failed to decode ${clip.name}`));
+        const timeoutId = setTimeout(() => {
+          if (videoEl.readyState >= 1) done();
+        }, 4000);
+
+        videoEl.onerror = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeoutId);
+          reject(new Error(`Failed to decode ${clip.name}`));
+        };
+        videoEl.onloadedmetadata = () => {
+          if (clip.trimStart > 0.02) {
+            videoEl.onseeked = done;
+            videoEl.currentTime = clip.trimStart;
+          } else if (videoEl.readyState >= 2) {
+            done();
+          } else {
+            videoEl.oncanplay = done;
+          }
+        };
+        videoEl.onloadeddata = () => {
+          if (clip.trimStart <= 0.02) done();
+        };
       });
 
       await videoEl.play().catch(() => undefined);
@@ -331,7 +365,10 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
             localElapsed,
             clipEffectiveDur,
             globalTime,
-            background
+            background,
+            false,
+            null,
+            frame
           );
 
           drawVideoOverlays(ctx, renderW, renderH, globalTime, videoOverlays, videoOverlayElMap);
@@ -356,7 +393,10 @@ export async function exportTimelineVideo(opts: ExportOptions): Promise<ExportRe
             frame.bottomBanner.enabled,
             null,
             captionStyle,
-            customFonts
+            customFonts,
+            progressBar,
+            undefined,
+            frame
           );
 
           const pct = Math.min(99, Math.round((globalTime / Math.max(0.1, totalDurationSec)) * 100));

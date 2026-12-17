@@ -12,6 +12,7 @@ import {
   ImageOverlay,
   MotionGraphicItem,
   ParticleEffectType,
+  ProgressBarConfig,
   SideOverlaySlotConfig,
   StickerOverlay,
   TextOverlay,
@@ -120,18 +121,61 @@ export function drawTemplateBackground(
   ctx.restore();
 }
 
-export function getVideoBoxRect(canvasW: number, canvasH: number, background?: BackgroundConfig) {
+export function getJacketBoxRect(
+  canvasW: number,
+  canvasH: number,
+  banner: HeadlineBannerConfig,
+  position: 'top' | 'bottom'
+) {
+  const scaleFactor = canvasW / 720;
+  const stretch = banner.fullWidthStretch !== false;
+  const marginX = stretch ? 0 : 24 * scaleFactor;
+  const boxW = canvasW - marginX * 2;
+  const edgeOffset = stretch ? 0 : 22 * scaleFactor;
+  const ratio = Math.max(
+    0.08,
+    Math.min(0.38, banner.heightRatio ?? 0.175 * Math.max(0.7, Math.min(1.9, banner.heightScale ?? 1)))
+  );
+  const boxH = canvasH * ratio;
+  const yNudge = (banner.offsetY ?? 0) * canvasH;
+  const rawY = position === 'top' ? edgeOffset + yNudge : canvasH - boxH - edgeOffset + yNudge;
+  const boxY = Math.max(0, Math.min(canvasH - boxH, rawY));
+  return { boxX: marginX, boxY, boxW, boxH, stretch };
+}
+
+export function getVideoBoxRect(
+  canvasW: number,
+  canvasH: number,
+  background?: BackgroundConfig,
+  frame?: FrameSystemConfig
+) {
+  const topRect =
+    frame?.topBanner?.enabled ? getJacketBoxRect(canvasW, canvasH, frame.topBanner, 'top') : null;
+  const bottomRect =
+    frame?.bottomBanner?.enabled ? getJacketBoxRect(canvasW, canvasH, frame.bottomBanner, 'bottom') : null;
+
+  const safeTopY = topRect ? Math.min(canvasH * 0.65, topRect.boxY + topRect.boxH) : 0;
+  const safeBottomY = bottomRect ? Math.max(safeTopY + canvasH * 0.2, bottomRect.boxY) : canvasH;
+  const availH = Math.max(canvasH * 0.2, safeBottomY - safeTopY);
+  const availCenterY = safeTopY + availH / 2;
+
   const vScale = background ? Math.max(0.35, Math.min(1, background.videoScale)) : 1;
-  const vHeightMult = background?.videoHeightScale ?? (vScale >= 0.99 ? 1 : vScale * 0.88);
+  const vHeightMult =
+    frame
+      ? Math.max(0.35, Math.min(1, background?.videoHeightScale ?? 1))
+      : background?.videoHeightScale ?? (vScale >= 0.99 ? 1 : vScale * 0.88);
   const vOffsetX = background ? (background.videoOffsetX || 0) * canvasW : 0;
   const vOffsetY = background ? background.videoOffsetY * canvasH : 0;
+
   const boxW = canvasW * vScale;
-  const boxH = vScale >= 0.99 && !background?.videoHeightScale
+  const boxH = frame
+    ? availH * vHeightMult
+    : vScale >= 0.99 && !background?.videoHeightScale
     ? canvasH
     : canvasH * Math.max(0.3, Math.min(1, vHeightMult));
   const boxX = (canvasW - boxW) / 2 + vOffsetX;
-  const boxY = (canvasH - boxH) / 2 + vOffsetY;
-  return { boxX, boxY, boxW, boxH, vScale };
+  const boxY = (frame ? availCenterY : canvasH / 2) - boxH / 2 + vOffsetY;
+  return { boxX, boxY, boxW, boxH, vScale, safeTopY, safeBottomY, availH };
 }
 
 export interface OutgoingClipSource {
@@ -196,15 +240,16 @@ export function drawEnhancedFrame(
   globalTimeSec: number,
   background?: BackgroundConfig,
   isVideoBoxSelected = false,
-  outgoing?: OutgoingClipSource | null
+  outgoing?: OutgoingClipSource | null,
+  frame?: FrameSystemConfig
 ) {
   const vw = video.videoWidth || canvasW;
   const vh = video.videoHeight || canvasH;
   if (vw === 0 || vh === 0) return;
 
   const scaleFactor = canvasW / 720;
-  const { boxX, boxY, boxW, boxH, vScale } = getVideoBoxRect(canvasW, canvasH, background);
-  const isFrameBox = vScale < 0.99 || (background?.videoHeightScale ?? 1) < 0.99;
+  const { boxX, boxY, boxW, boxH, vScale } = getVideoBoxRect(canvasW, canvasH, background, frame);
+  const isFrameBox = Boolean(frame) || vScale < 0.99 || (background?.videoHeightScale ?? 1) < 0.99;
   const cornerR = background && isFrameBox ? background.videoCornerRadius * scaleFactor : 0;
 
   const transDur = Math.min(clip.transitionDuration, clipEffectiveDurSec * 0.65);
@@ -212,7 +257,7 @@ export function drawEnhancedFrame(
     clip.transitionIn === 'none' || transDur <= 0 ? 1 : Math.min(1, localElapsedSec / transDur);
   const easedP = 1 - Math.pow(1 - rawTransP, 3);
 
-  let zoomScale = 1;
+  let zoomScale = Math.max(1, Math.min(2.6, background?.videoZoom ?? 1));
   const clipProgress = Math.min(1, localElapsedSec / Math.max(0.2, clipEffectiveDurSec));
   if (enhancements.zoomEffect === 'pushIn') {
     zoomScale = 1 + clipProgress * 0.1;
@@ -338,13 +383,17 @@ export function drawEnhancedFrame(
 
   if (alpha > 0.01) {
     ctx.globalAlpha = alpha;
-    ctx.filter = buildFilterString(clip, enhancements.autoColorGrade);
+    const filterStr = buildFilterString(clip, enhancements.autoColorGrade);
+    if (filterStr !== 'none') {
+      ctx.filter = filterStr;
+    }
 
     if (clip.chromaKey?.enabled) {
       drawChromaKeyedVideo(ctx, video, dx, dy, drawW, drawH, clip.chromaKey);
     } else {
       ctx.drawImage(video, dx, dy, drawW, drawH);
     }
+    ctx.filter = 'none';
 
     if (enhancements.motionBlur && (rawTransP < 0.9 || enhancements.shakeEffect) && !clip.chromaKey?.enabled) {
       ctx.globalAlpha = 0.22 * alpha;
@@ -592,13 +641,13 @@ export function drawFrameSystem(
   }
 
   // 2. Top Banner Frame
-  if (frame.topBanner.enabled && (frame.topBanner.text.trim() || frame.topBanner.tag.trim())) {
-    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.topBanner, 'top', customFonts);
+  if (frame.topBanner.enabled) {
+    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.topBanner, 'top', imageMap, customFonts);
   }
 
   // 3. Bottom Banner Frame
-  if (frame.bottomBanner.enabled && (frame.bottomBanner.text.trim() || frame.bottomBanner.tag.trim())) {
-    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.bottomBanner, 'bottom', customFonts);
+  if (frame.bottomBanner.enabled) {
+    drawSingleBanner(ctx, canvasW, canvasH, scaleFactor, globalTimeSec, frame.bottomBanner, 'bottom', imageMap, customFonts);
   }
 
   // 4. Left Overlay Area
@@ -754,44 +803,62 @@ function drawSingleBanner(
   globalTimeSec: number,
   banner: HeadlineBannerConfig,
   position: 'top' | 'bottom',
+  imageMap: Map<string, HTMLImageElement>,
   customFonts: CustomFontAsset[]
 ) {
   const isTop = position === 'top';
   const fontSpec = resolveFontSpec(banner.fontFamily, customFonts);
   const fontPx = Math.round(banner.fontSize * scaleFactor);
+  const fontWeight = banner.bold === false ? '400' : '700';
   const tagFontPx = Math.round(16 * scaleFactor);
-  const stretch = Boolean(banner.fullWidthStretch);
-  const marginX = stretch ? 0 : 24 * scaleFactor;
-  const boxW = canvasW - marginX * 2;
-  const hScale = Math.max(0.7, Math.min(1.9, banner.heightScale ?? 1));
+  const { boxX: marginX, boxY, boxW, boxH, stretch } = getJacketBoxRect(canvasW, canvasH, banner, position);
 
   ctx.save();
-  ctx.font = `700 ${fontPx}px ${fontSpec.css}`;
+  ctx.font = `${fontWeight} ${fontPx}px ${fontSpec.css}`;
   const isRtl = hasRtlChars(banner.text) || Boolean(fontSpec.rtlDefault);
   ctx.direction = isRtl ? 'rtl' : 'ltr';
   const lines = banner.tickerScroll
     ? [banner.text]
-    : wrapText(ctx, banner.text, boxW - 36 * scaleFactor, 2);
+    : wrapText(ctx, banner.text, boxW - 36 * scaleFactor, 3);
 
-  const lineH = fontPx * (isRtl ? 1.65 : 1.24);
-  const tagPad = banner.tag.trim() ? 30 * scaleFactor : 8 * scaleFactor;
-  const baseH = Math.max(76 * scaleFactor, lines.length * lineH + tagPad + 20 * scaleFactor);
-  const boxH = baseH * hScale;
-  const yNudge = (banner.offsetY ?? 0) * canvasH;
-  const edgeOffset = stretch ? 0 : 22 * scaleFactor;
-  const boxY = isTop ? edgeOffset + yNudge : canvasH - boxH - edgeOffset + yNudge;
+  const lineH = fontPx * (isRtl ? 1.55 : 1.24);
 
   applyCenterRotation(ctx, marginX + boxW / 2, boxY + boxH / 2, banner.rotation);
 
-  ctx.fillStyle = banner.bgColor || '#131722';
   ctx.beginPath();
   ctx.roundRect(marginX, boxY, boxW, boxH, stretch ? 0 : 16 * scaleFactor);
+  ctx.fillStyle = banner.bgColor || '#131722';
   ctx.fill();
+
+  const bgImg = banner.bgImageUrl ? imageMap.get(banner.bgImageUrl) : null;
+  if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(marginX, boxY, boxW, boxH, stretch ? 0 : 16 * scaleFactor);
+    ctx.clip();
+    const imgScale = Math.max(boxW / bgImg.naturalWidth, boxH / bgImg.naturalHeight);
+    const dw = bgImg.naturalWidth * imgScale;
+    const dh = bgImg.naturalHeight * imgScale;
+    ctx.drawImage(bgImg, marginX + (boxW - dw) / 2, boxY + (boxH - dh) / 2, dw, dh);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(marginX, boxY, boxW, boxH);
+    ctx.restore();
+  }
 
   ctx.fillStyle = banner.accentColor || '#ff5e3a';
   ctx.beginPath();
-  ctx.roundRect(marginX, isTop ? boxY : boxY + boxH - 5 * scaleFactor, boxW, 5 * scaleFactor, stretch ? 0 : 4 * scaleFactor);
+  ctx.roundRect(marginX, isTop ? boxY + boxH - 4 * scaleFactor : boxY, boxW, 4 * scaleFactor, stretch ? 0 : 4 * scaleFactor);
   ctx.fill();
+
+  const ovImg = banner.overlayImageUrl ? imageMap.get(banner.overlayImageUrl) : null;
+  if (ovImg && ovImg.complete && ovImg.naturalWidth > 0) {
+    const ovScale = Math.max(0.2, Math.min(1.4, banner.overlayImageScale ?? 0.72));
+    const targetH = boxH * 0.72 * ovScale;
+    const targetW = targetH * (ovImg.naturalWidth / ovImg.naturalHeight);
+    const ox = marginX + (banner.overlayImageX ?? 0.12) * boxW;
+    const oy = boxY + (banner.overlayImageY ?? 0.5) * boxH;
+    ctx.drawImage(ovImg, ox - targetW / 2, oy - targetH / 2, targetW, targetH);
+  }
 
   let textCenterY = boxY + boxH / 2;
   if (banner.tag.trim()) {
@@ -818,47 +885,51 @@ function drawSingleBanner(
     textCenterY = boxY + 42 * scaleFactor + (boxH - 46 * scaleFactor) / 2;
   }
 
-  ctx.font = `700 ${fontPx}px ${fontSpec.css}`;
+  ctx.font = `${fontWeight} ${fontPx}px ${fontSpec.css}`;
   ctx.direction = isRtl ? 'rtl' : 'ltr';
   ctx.textBaseline = 'middle';
 
-  if (banner.shadowBlur > 0) {
-    ctx.shadowColor = 'rgba(0,0,0,0.85)';
+  const useShadow = banner.shadowEnabled !== false && banner.shadowBlur > 0;
+  if (useShadow) {
+    ctx.shadowColor = 'rgba(0,0,0,0.9)';
     ctx.shadowBlur = banner.shadowBlur * scaleFactor;
+    ctx.shadowOffsetY = 2 * scaleFactor;
   }
 
-  if (banner.tickerScroll) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(marginX + 12 * scaleFactor, boxY, boxW - 24 * scaleFactor, boxH, 12 * scaleFactor);
-    ctx.clip();
-    const textW = ctx.measureText(banner.text).width;
-    const travel = boxW + textW + 60 * scaleFactor;
-    const offset = (globalTimeSec * 95 * scaleFactor) % travel;
-    const drawX = isRtl
-      ? marginX - textW * 0.5 + offset
-      : marginX + boxW + textW * 0.5 - offset;
-    ctx.textAlign = 'center';
-    if (banner.strokeWidth > 0) {
-      ctx.lineWidth = banner.strokeWidth * scaleFactor;
-      ctx.strokeStyle = banner.strokeColor || '#000000';
-      ctx.strokeText(banner.text, drawX, textCenterY);
-    }
-    ctx.fillStyle = banner.textColor || '#ffffff';
-    ctx.fillText(banner.text, drawX, textCenterY);
-    ctx.restore();
-  } else {
-    ctx.textAlign = 'center';
-    lines.forEach((line, idx) => {
-      const y = textCenterY - ((lines.length - 1) * lineH) / 2 + idx * lineH;
+  if (banner.text.trim()) {
+    if (banner.tickerScroll) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(marginX + 12 * scaleFactor, boxY, boxW - 24 * scaleFactor, boxH, 12 * scaleFactor);
+      ctx.clip();
+      const textW = ctx.measureText(banner.text).width;
+      const travel = boxW + textW + 60 * scaleFactor;
+      const offset = (globalTimeSec * 95 * scaleFactor) % travel;
+      const drawX = isRtl
+        ? marginX - textW * 0.5 + offset
+        : marginX + boxW + textW * 0.5 - offset;
+      ctx.textAlign = 'center';
       if (banner.strokeWidth > 0) {
         ctx.lineWidth = banner.strokeWidth * scaleFactor;
         ctx.strokeStyle = banner.strokeColor || '#000000';
-        ctx.strokeText(line, canvasW / 2, y);
+        ctx.strokeText(banner.text, drawX, textCenterY);
       }
       ctx.fillStyle = banner.textColor || '#ffffff';
-      ctx.fillText(line, canvasW / 2, y);
-    });
+      ctx.fillText(banner.text, drawX, textCenterY);
+      ctx.restore();
+    } else {
+      ctx.textAlign = 'center';
+      lines.forEach((line, idx) => {
+        const y = textCenterY - ((lines.length - 1) * lineH) / 2 + idx * lineH;
+        if (banner.strokeWidth > 0) {
+          ctx.lineWidth = banner.strokeWidth * scaleFactor;
+          ctx.strokeStyle = banner.strokeColor || '#000000';
+          ctx.strokeText(line, canvasW / 2, y);
+        }
+        ctx.fillStyle = banner.textColor || '#ffffff';
+        ctx.fillText(line, canvasW / 2, y);
+      });
+    }
   }
 
   ctx.restore();
@@ -988,17 +1059,35 @@ export function drawOverlaysCaptionsAndBar(
   bottomBannerEnabled = false,
   selectedOverlayId?: string | null,
   captionStyle: CaptionStyleConfig = DEFAULT_CAPTION_STYLE,
-  customFonts: CustomFontAsset[] = []
+  customFonts: CustomFontAsset[] = [],
+  progressBar?: ProgressBarConfig,
+  progressRatioOverride?: number,
+  frame?: FrameSystemConfig
 ) {
   const scaleFactor = canvasW / 720;
 
-  if (showViralBar && totalDurationSec > 0) {
-    const pct = Math.min(1, Math.max(0, globalTimeSec / totalDurationSec));
+  const shouldDrawBar = progressBar ? progressBar.enabled : showViralBar;
+  if (shouldDrawBar && (totalDurationSec > 0 || progressRatioOverride !== undefined)) {
+    const pct =
+      progressRatioOverride !== undefined
+        ? Math.min(1, Math.max(0, progressRatioOverride))
+        : Math.min(1, Math.max(0, globalTimeSec / Math.max(0.01, totalDurationSec)));
+    const barH = Math.max(3, Math.min(20, progressBar?.heightPx ?? 7)) * scaleFactor;
+    const isBottom = progressBar?.position === 'bottom';
+    const barY = isBottom ? canvasH - barH : 0;
+
     ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.2)';
-    ctx.fillRect(0, 0, canvasW, 6 * scaleFactor);
-    ctx.fillStyle = '#ff5e3a';
-    ctx.fillRect(0, 0, canvasW * pct, 6 * scaleFactor);
+    ctx.fillStyle = progressBar?.trackColor || 'rgba(255, 255, 255, 0.22)';
+    ctx.fillRect(0, barY, canvasW, barH);
+
+    if (pct > 0.001) {
+      const fillW = canvasW * pct;
+      const grad = ctx.createLinearGradient(0, barY, canvasW, barY);
+      grad.addColorStop(0, progressBar?.startColor || '#ff5e3a');
+      grad.addColorStop(1, progressBar?.endColor || '#facc15');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, barY, fillW, barH);
+    }
     ctx.restore();
   }
 
@@ -1139,8 +1228,15 @@ export function drawOverlaysCaptionsAndBar(
       const lines = wrapText(ctx, displayLine, maxWidth, 2);
       const lineHeight = fontPx * (isRtl ? 1.58 : 1.28);
       const totalH = lines.length * lineHeight + 16 * scaleFactor;
+      const safeBounds = frame ? getVideoBoxRect(canvasW, canvasH, undefined, frame) : null;
       const basePos = bottomBannerEnabled ? Math.min(0.74, captionStyle.positionY) : captionStyle.positionY;
-      const centerY = canvasH * basePos + yOffset;
+      const rawCenterY = canvasH * basePos + yOffset;
+      const centerY = safeBounds
+        ? Math.max(
+            safeBounds.safeTopY + totalH / 2 + 12 * scaleFactor,
+            Math.min(safeBounds.safeBottomY - totalH / 2 - 14 * scaleFactor, rawCenterY)
+          )
+        : rawCenterY;
 
       const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
       const boxW = Math.min(canvasW * 0.9, widest + 34 * scaleFactor);
@@ -1212,18 +1308,22 @@ function wrapText(
   maxWidth: number,
   maxLines = 3
 ): string[] {
-  const words = text.split(/\s+/);
+  const paragraphs = text.split(/\r?\n/);
   const lines: string[] = [];
-  let current = '';
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word;
-    if (ctx.measureText(test).width > maxWidth && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = test;
+  for (const para of paragraphs) {
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+    let current = '';
+    for (const word of words) {
+      const test = current ? `${current} ${word}` : word;
+      if (ctx.measureText(test).width > maxWidth && current) {
+        lines.push(current);
+        current = word;
+      } else {
+        current = test;
+      }
     }
+    if (current) lines.push(current);
   }
-  if (current) lines.push(current);
   return lines.slice(0, maxLines);
 }

@@ -1,27 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Palette, Sparkles, Subtitles, Upload } from 'lucide-react';
+import { Download, PanelBottom, PanelTop, Subtitles, Upload } from 'lucide-react';
 import { JacketStudioControls, StudioToolTab } from './components/JacketStudioControls';
 import { SimpleReelPreview } from './components/SimpleReelPreview';
-import { generateReelAiContent, runQuickAutoReelBuild } from './engine/reelAutoGenerator';
+import { generateReelAiContent } from './engine/reelAutoGenerator';
 import { exportTimelineVideo } from './engine/videoExporter';
-import { inspectUploadedVideo } from './engine/videoInspect';
+import { createFastInitialClip, isSupportedVideoFile } from './engine/videoInspect';
 import {
   AiEnhancementSettings,
   BackgroundConfig,
   CaptionSegment,
   CaptionStyleConfig,
+  DEFAULT_PROGRESS_BAR,
   ExportQuality,
   ExportResult,
   FrameSystemConfig,
   HeadlineBannerConfig,
+  ProgressBarConfig,
   VideoClip
 } from './types/editor';
 import {
   buildFrameFromJacket,
   CAPTION_LANGUAGES,
   CaptionLanguage,
-  JACKET_PRESETS,
-  JacketStyleId
+  JACKET_PRESETS
 } from './types/jackets';
 import { getEffectiveClipDuration } from './utils/formatters';
 
@@ -46,12 +47,10 @@ const DEFAULT_EXPORT_ENHANCEMENTS: AiEnhancementSettings = {
 export function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const exportAbortRef = useRef<AbortController | null>(null);
+  const createdBlobUrlsRef = useRef<Set<string>>(new Set());
+  const hydratedClipIdsRef = useRef<Set<string>>(new Set());
 
-  const [activeTab, setActiveTab] = useState<StudioToolTab>('jackets');
-  const [jacketSection, setJacketSection] = useState<'top' | 'bottom'>('top');
-  const [selectedJacketId, setSelectedJacketId] = useState<JacketStyleId>(DEFAULT_JACKET.id);
-  const [hasCustomJacketPick, setHasCustomJacketPick] = useState(false);
-
+  const [activeTab, setActiveTab] = useState<StudioToolTab>('top_jacket');
   const [clip, setClip] = useState<VideoClip | null>(null);
   const [cropToFill, setCropToFill] = useState(true);
 
@@ -59,10 +58,10 @@ export function App() {
   const [background, setBackground] = useState<BackgroundConfig>(() => ({ ...DEFAULT_JACKET.background }));
   const [captionLanguage, setCaptionLanguage] = useState<CaptionLanguage>('urdu');
   const [captionStyle, setCaptionStyle] = useState<CaptionStyleConfig>(() => ({ ...DEFAULT_JACKET.captionStyle }));
+  const [progressBar] = useState<ProgressBarConfig>(() => ({ ...DEFAULT_PROGRESS_BAR }));
   const [captions, setCaptions] = useState<CaptionSegment[]>([]);
   const [showCaptions, setShowCaptions] = useState(true);
 
-  const [detectedTopic, setDetectedTopic] = useState('');
   const [isAiBusy, setIsAiBusy] = useState(false);
   const [aiStatusText, setAiStatusText] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -71,93 +70,30 @@ export function App() {
   const [exportProgress, setExportProgress] = useState({ active: false, percent: 0, stage: '' });
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
 
+  // Revoke any tracked blob URLs only when the app unmounts
   useEffect(() => {
+    const urls = createdBlobUrlsRef.current;
     return () => {
-      if (clip?.url) URL.revokeObjectURL(clip.url);
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      urls.clear();
     };
-  }, [clip?.url]);
-
-  useEffect(() => {
-    return () => {
-      if (exportResult?.blobUrl) URL.revokeObjectURL(exportResult.blobUrl);
-    };
-  }, [exportResult?.blobUrl]);
+  }, []);
 
   const totalDurationSec = useMemo(() => {
     if (!clip) return 0;
-    return getEffectiveClipDuration(clip.trimStart, clip.trimEnd, clip.speed);
+    return getEffectiveClipDuration(clip.trimStart, Math.max(clip.trimEnd, clip.durationSec), clip.speed);
   }, [clip]);
 
-  const applyJacketPreset = useCallback(
-    (id: JacketStyleId, preserveUserText = true, overrideTop?: string, overrideBottom?: string) => {
-      const preset = JACKET_PRESETS.find((j) => j.id === id) || DEFAULT_JACKET;
-      setSelectedJacketId(preset.id);
-      setBackground({ ...preset.background });
-
-      setFrame((prev) => {
-        const isPrevDefaultTop = JACKET_PRESETS.some((p) => p.defaultTopText === prev.topBanner.text);
-        const isPrevDefaultBottom = JACKET_PRESETS.some((p) => p.defaultBottomText === prev.bottomBanner.text);
-        const nextTop =
-          overrideTop ?? (preserveUserText && !isPrevDefaultTop && prev.topBanner.text.trim() ? prev.topBanner.text : preset.defaultTopText);
-        const nextBottom =
-          overrideBottom ?? (preserveUserText && !isPrevDefaultBottom && prev.bottomBanner.text.trim() ? prev.bottomBanner.text : preset.defaultBottomText);
-        return buildFrameFromJacket(preset, nextTop, nextBottom);
-      });
-
-      setCaptionStyle((prev) => ({
-        ...preset.captionStyle,
-        fontFamily:
-          captionLanguage === 'english'
-            ? 'english_bold'
-            : captionLanguage === 'arabic'
-            ? 'arabic'
-            : 'urdu',
-        fontSize: prev.fontSize || preset.captionStyle.fontSize
-      }));
-    },
-    [captionLanguage]
-  );
-
-  const runAiOnClip = useCallback(
-    async (
-      targetClip: VideoClip,
-      lang: CaptionLanguage,
-      jacketId: JacketStyleId,
-      allowAutoJacket: boolean
-    ) => {
+  const generateCaptionsForClip = useCallback(
+    async (targetClip: VideoClip, lang: CaptionLanguage) => {
       setIsAiBusy(true);
-      setAiStatusText('Detecting topic, headlines & captions...');
+      setAiStatusText('Generating auto captions...');
       try {
-        const res = await generateReelAiContent(targetClip, lang, jacketId);
-        setDetectedTopic(res.detectedTopic);
+        const res = await generateReelAiContent(targetClip, lang, DEFAULT_JACKET.id);
         setCaptions(res.captions);
         setShowCaptions(true);
-
-        const nextJacketId = allowAutoJacket ? res.suggestedJacketId : jacketId;
-        const preset = JACKET_PRESETS.find((j) => j.id === nextJacketId) || DEFAULT_JACKET;
-        if (allowAutoJacket) {
-          setSelectedJacketId(preset.id);
-          setBackground({ ...preset.background });
-        }
-
-        const langFont = CAPTION_LANGUAGES.find((l) => l.id === lang)?.font || 'urdu';
-        setFrame((prev) => ({
-          ...buildFrameFromJacket(preset, res.topHeadline, res.bottomHeadline),
-          topBanner: {
-            ...(allowAutoJacket ? preset.topBanner : prev.topBanner),
-            text: res.topHeadline,
-            fontFamily: langFont
-          },
-          bottomBanner: {
-            ...(allowAutoJacket ? preset.bottomBanner : prev.bottomBanner),
-            text: res.bottomHeadline,
-            fontFamily: langFont
-          }
-        }));
-        setCaptionStyle((prev) => ({
-          ...(allowAutoJacket ? preset.captionStyle : prev),
-          fontFamily: langFont
-        }));
+      } catch {
+        // Non-fatal: video preview still works even if caption generation fails
       } finally {
         setIsAiBusy(false);
         setAiStatusText('');
@@ -167,30 +103,64 @@ export function App() {
   );
 
   const handleVideoFiles = useCallback(
-    async (files: FileList | null) => {
+    (files: FileList | null) => {
       if (!files || files.length === 0) return;
       const file = files[0];
-      if (!file.type.startsWith('video/')) {
-        setNotice('Please select a valid video file.');
+      if (!isSupportedVideoFile(file)) {
+        setNotice(`Unsupported file "${file.name}". Please upload an MP4, MOV, or WebM video.`);
         return;
       }
 
       setNotice(null);
-      setExportResult(null);
-      setIsAiBusy(true);
-      setAiStatusText('Loading video...');
-      try {
-        const inspected = await inspectUploadedVideo(file);
-        setClip(inspected);
-        await runAiOnClip(inspected, captionLanguage, selectedJacketId, !hasCustomJacketPick);
-      } catch (err) {
-        setNotice(err instanceof Error ? err.message : 'Could not load video.');
-        setIsAiBusy(false);
-        setAiStatusText('');
+      setExportResult((prev) => {
+        if (prev?.blobUrl) {
+          URL.revokeObjectURL(prev.blobUrl);
+        }
+        return null;
+      });
+
+      const objectUrl = URL.createObjectURL(file);
+      createdBlobUrlsRef.current.add(objectUrl);
+
+      setClip((prev) => {
+        if (prev?.url && prev.url !== objectUrl && createdBlobUrlsRef.current.has(prev.url)) {
+          URL.revokeObjectURL(prev.url);
+          createdBlobUrlsRef.current.delete(prev.url);
+        }
+        return createFastInitialClip(file, objectUrl);
+      });
+    },
+    []
+  );
+
+  const handleVideoMetadataLoaded = useCallback(
+    (clipId: string, durationSec: number, width: number, height: number) => {
+      let updatedClip: VideoClip | null = null;
+      setClip((prev) => {
+        if (!prev || prev.id !== clipId) return prev;
+        const safeDur = durationSec > 0 ? durationSec : prev.durationSec || 5;
+        const next: VideoClip = {
+          ...prev,
+          durationSec: safeDur,
+          width: width > 0 ? width : prev.width,
+          height: height > 0 ? height : prev.height,
+          trimEnd: prev.trimEnd > 0 ? prev.trimEnd : safeDur
+        };
+        updatedClip = next;
+        return next;
+      });
+
+      if (!hydratedClipIdsRef.current.has(clipId) && updatedClip) {
+        hydratedClipIdsRef.current.add(clipId);
+        void generateCaptionsForClip(updatedClip, captionLanguage);
       }
     },
-    [captionLanguage, hasCustomJacketPick, runAiOnClip, selectedJacketId]
+    [captionLanguage, generateCaptionsForClip]
   );
+
+  const handleVideoError = useCallback((_clipId: string, message: string) => {
+    setNotice(message);
+  }, []);
 
   const triggerUpload = () => {
     if (fileInputRef.current) {
@@ -199,13 +169,40 @@ export function App() {
     }
   };
 
-  const handleUpdateBanner = (section: 'top' | 'bottom', patch: Partial<HeadlineBannerConfig>) => {
+  // Strictly independent updates for Top Jacket or Bottom Jacket
+  const handleUpdateBanner = useCallback(
+    (section: 'top' | 'bottom', patch: Partial<HeadlineBannerConfig>) => {
+      setFrame((prev) =>
+        section === 'top'
+          ? { ...prev, topBanner: { ...prev.topBanner, ...patch } }
+          : { ...prev, bottomBanner: { ...prev.bottomBanner, ...patch } }
+      );
+    },
+    []
+  );
+
+  const handleResetBannerLayout = useCallback((section: 'top' | 'bottom') => {
     setFrame((prev) =>
       section === 'top'
-        ? { ...prev, topBanner: { ...prev.topBanner, ...patch } }
-        : { ...prev, bottomBanner: { ...prev.bottomBanner, ...patch } }
+        ? { ...prev, topBanner: { ...prev.topBanner, heightRatio: 0.175, offsetY: 0 } }
+        : { ...prev, bottomBanner: { ...prev.bottomBanner, heightRatio: 0.175, offsetY: 0 } }
     );
-  };
+  }, []);
+
+  const handleUpdateBackground = useCallback((patch: Partial<BackgroundConfig>) => {
+    setBackground((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleResetVideoArea = useCallback(() => {
+    setBackground((prev) => ({
+      ...prev,
+      videoScale: 1,
+      videoHeightScale: 1,
+      videoZoom: 1,
+      videoOffsetX: 0,
+      videoOffsetY: 0
+    }));
+  }, []);
 
   const handleSelectLanguage = async (lang: CaptionLanguage) => {
     setCaptionLanguage(lang);
@@ -213,69 +210,22 @@ export function App() {
     setCaptionStyle((prev) => ({ ...prev, fontFamily: langFont }));
 
     if (clip) {
-      await runAiOnClip(clip, lang, selectedJacketId, false);
+      await generateCaptionsForClip(clip, lang);
     }
   };
 
   const handleRegenerateCaptions = async () => {
     if (!clip) return;
-    setIsAiBusy(true);
-    setAiStatusText('Generating auto captions...');
-    try {
-      const res = await generateReelAiContent(clip, captionLanguage, selectedJacketId);
-      setCaptions(res.captions);
-      setShowCaptions(true);
-      if (res.detectedTopic) setDetectedTopic(res.detectedTopic);
-    } finally {
-      setIsAiBusy(false);
-      setAiStatusText('');
-    }
-  };
-
-  const handleRegenerateHeadlines = async () => {
-    if (!clip) return;
-    await runAiOnClip(clip, captionLanguage, selectedJacketId, false);
-  };
-
-  const handleAutoBuildReel = async () => {
-    if (!clip) return;
-    setIsAiBusy(true);
-    setAiStatusText('Building complete 9:16 reel...');
-    try {
-      const built = await runQuickAutoReelBuild(clip, captionLanguage, selectedJacketId);
-      setClip(built.trimmedClip);
-      setDetectedTopic(built.aiContent.detectedTopic);
-      setCaptions(built.aiContent.captions);
-      setShowCaptions(true);
-      const langFont = CAPTION_LANGUAGES.find((l) => l.id === captionLanguage)?.font || 'urdu';
-      setFrame((prev) => ({
-        ...prev,
-        topBanner: {
-          ...prev.topBanner,
-          text: built.aiContent.topHeadline,
-          fontFamily: langFont
-        },
-        bottomBanner: {
-          ...prev.bottomBanner,
-          text: built.aiContent.bottomHeadline,
-          fontFamily: langFont
-        }
-      }));
-      setNotice(
-        built.silencesCutCount > 0
-          ? `Auto Reel ready — trimmed ${built.silencesCutCount} silent pause(s) & synced captions.`
-          : 'Auto Reel ready — enhanced colors, headlines & captions.'
-      );
-    } finally {
-      setIsAiBusy(false);
-      setAiStatusText('');
-    }
+    await generateCaptionsForClip(clip, captionLanguage);
   };
 
   const handleStartExport = async () => {
     if (!clip) return;
     setNotice(null);
-    setExportResult(null);
+    setExportResult((prev) => {
+      if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+      return null;
+    });
     const abort = new AbortController();
     exportAbortRef.current = abort;
     setExportProgress({ active: true, percent: 2, stage: 'Preparing 9:16 Reel...' });
@@ -296,6 +246,7 @@ export function App() {
         stickers: [],
         captions,
         captionStyle,
+        progressBar,
         customFonts: [],
         burnCaptions: showCaptions,
         sfxEvents: [],
@@ -326,7 +277,7 @@ export function App() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="video/*"
+        accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
         style={{ display: 'none' }}
         onChange={(e) => handleVideoFiles(e.target.files)}
       />
@@ -353,11 +304,20 @@ export function App() {
 
           <button
             type="button"
-            className={`five-btn ${activeTab === 'jackets' ? 'active' : ''}`}
-            onClick={() => setActiveTab('jackets')}
+            className={`five-btn ${activeTab === 'top_jacket' ? 'active' : ''}`}
+            onClick={() => setActiveTab('top_jacket')}
           >
-            <Palette size={16} />
-            <span>Choose Jacket</span>
+            <PanelTop size={16} />
+            <span>Edit Top Jacket</span>
+          </button>
+
+          <button
+            type="button"
+            className={`five-btn ${activeTab === 'bottom_jacket' ? 'active' : ''}`}
+            onClick={() => setActiveTab('bottom_jacket')}
+          >
+            <PanelBottom size={16} />
+            <span>Edit Bottom Jacket</span>
           </button>
 
           <button
@@ -371,20 +331,11 @@ export function App() {
 
           <button
             type="button"
-            className={`five-btn ${activeTab === 'headlines' ? 'active' : ''}`}
-            onClick={() => setActiveTab('headlines')}
-          >
-            <Sparkles size={16} />
-            <span>AI Headlines</span>
-          </button>
-
-          <button
-            type="button"
             className={`five-btn export ${activeTab === 'export' ? 'active' : ''}`}
             onClick={() => setActiveTab('export')}
           >
             <Download size={16} />
-            <span>Export</span>
+            <span>Export Reel</span>
           </button>
         </nav>
       </header>
@@ -398,7 +349,7 @@ export function App() {
         </div>
       )}
 
-      {/* Lightweight Two-Column Stage: Fixed 9:16 Preview + Clean Active Controls */}
+      {/* Two-Column Stage: Center 9:16 Preview + Independent Active Editor */}
       <main className="simple-main">
         <section className="simple-preview-col">
           <SimpleReelPreview
@@ -406,6 +357,7 @@ export function App() {
             frame={frame}
             background={background}
             captionStyle={captionStyle}
+            progressBar={progressBar}
             captions={captions}
             showCaptions={showCaptions}
             cropToFill={cropToFill}
@@ -413,25 +365,25 @@ export function App() {
             aiStatusText={aiStatusText}
             onToggleCropToFill={() => setCropToFill((v) => !v)}
             onUploadClick={triggerUpload}
-            onSelectJacketSection={(section) => {
-              setJacketSection(section);
-              setActiveTab('jackets');
-            }}
+            onSelectJacketSection={(section) =>
+              setActiveTab(section === 'top' ? 'top_jacket' : 'bottom_jacket')
+            }
+            onUpdateBanner={handleUpdateBanner}
+            onUpdateBackground={handleUpdateBackground}
+            onResetVideoArea={handleResetVideoArea}
+            onVideoMetadataLoaded={handleVideoMetadataLoaded}
+            onVideoError={handleVideoError}
           />
         </section>
 
         <section className="simple-controls-col">
           <JacketStudioControls
             activeTab={activeTab}
-            jacketSection={jacketSection}
-            onChangeJacketSection={setJacketSection}
-            selectedJacketId={selectedJacketId}
             frame={frame}
             captionLanguage={captionLanguage}
             captions={captions}
             captionStyle={captionStyle}
             showCaptions={showCaptions}
-            detectedTopic={detectedTopic}
             clipCount={clip ? 1 : 0}
             totalDurationSec={totalDurationSec}
             isAiBusy={isAiBusy}
@@ -439,11 +391,8 @@ export function App() {
             exportProgress={exportProgress}
             exportResult={exportResult}
             onUploadClick={triggerUpload}
-            onSelectJacket={(id) => {
-              setHasCustomJacketPick(true);
-              applyJacketPreset(id, true);
-            }}
             onUpdateBanner={handleUpdateBanner}
+            onResetBannerLayout={handleResetBannerLayout}
             onSelectLanguage={handleSelectLanguage}
             onToggleCaptions={() => setShowCaptions((v) => !v)}
             onRegenerateCaptions={handleRegenerateCaptions}
@@ -461,8 +410,6 @@ export function App() {
               )
             }
             onUpdateCaptionStyle={(patch) => setCaptionStyle((prev) => ({ ...prev, ...patch }))}
-            onRegenerateHeadlines={handleRegenerateHeadlines}
-            onAutoBuildReel={handleAutoBuildReel}
             onSelectExportQuality={setExportQuality}
             onStartExport={handleStartExport}
             onCancelExport={() => exportAbortRef.current?.abort()}

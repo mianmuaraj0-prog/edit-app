@@ -249,6 +249,7 @@ export interface BackgroundConfig {
   imageUrl: string | null;
   videoScale: number; // width scale 0.35..1.0
   videoHeightScale?: number; // height multiplier 0.35..1.05
+  videoZoom?: number; // 1.0..2.5 zoom inside video box
   videoOffsetX?: number; // -0.35..0.35
   videoOffsetY: number; // -0.35..0.35
   videoRotation?: number; // -180..180 deg
@@ -262,18 +263,26 @@ export interface HeadlineBannerConfig {
   tag: string;
   text: string;
   bgColor: string;
+  bgImageUrl?: string | null;
   textColor: string;
   accentColor: string;
   fontFamily: FontFamilyKey;
   fontSize: number;
+  bold?: boolean;
+  shadowEnabled?: boolean;
   strokeColor: string;
   strokeWidth: number;
   shadowBlur: number;
   tickerScroll: boolean;
-  heightScale?: number; // 0.7..1.8
+  heightScale?: number; // legacy multiplier 0.7..1.8
+  heightRatio?: number; // explicit normalized height 0.08..0.38 of 9:16 canvas
   fullWidthStretch?: boolean;
-  offsetY?: number; // -0.06..0.15
+  offsetY?: number; // -0.15..0.25
   rotation?: number; // -45..45 deg
+  overlayImageUrl?: string | null;
+  overlayImageScale?: number; // 0.2..1.4 of jacket height
+  overlayImageX?: number; // 0.05..0.95 inside jacket
+  overlayImageY?: number; // 0.1..0.9 inside jacket
 }
 
 export interface SideOverlaySlotConfig {
@@ -362,6 +371,24 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyleConfig = {
   strokeWidth: 3,
   shadowBlur: 6,
   positionY: 0.78
+};
+
+export interface ProgressBarConfig {
+  enabled: boolean;
+  position: 'top' | 'bottom';
+  startColor: string;
+  endColor: string;
+  heightPx: number;
+  trackColor?: string;
+}
+
+export const DEFAULT_PROGRESS_BAR: ProgressBarConfig = {
+  enabled: true,
+  position: 'top',
+  startColor: '#ff5e3a',
+  endColor: '#facc15',
+  heightPx: 8,
+  trackColor: 'rgba(255, 255, 255, 0.22)'
 };
 
 export interface CustomFontAsset {

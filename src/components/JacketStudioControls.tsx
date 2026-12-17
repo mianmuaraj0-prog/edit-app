@@ -1,15 +1,21 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
+  Bold,
   CheckCircle2,
   Download,
+  Eye,
+  EyeOff,
   Film,
+  ImagePlus,
   Loader2,
   Palette,
   RefreshCw,
+  RotateCcw,
   Sparkles,
+  Sticker,
   Subtitles,
-  Upload,
-  Wand2
+  Trash2,
+  Upload
 } from 'lucide-react';
 import {
   CaptionSegment,
@@ -26,25 +32,20 @@ import {
   CaptionLanguage,
   JACKET_FONT_OPTIONS,
   JACKET_PRESETS,
-  JacketStyleId,
   TEXT_COLOR_SWATCHES
 } from '../types/jackets';
 import { formatBytes, formatTime } from '../utils/formatters';
 import { StepperControl } from './StepperControl';
 
-export type StudioToolTab = 'jackets' | 'captions' | 'headlines' | 'export';
+export type StudioToolTab = 'top_jacket' | 'bottom_jacket' | 'captions' | 'export';
 
 interface JacketStudioControlsProps {
   activeTab: StudioToolTab;
-  jacketSection: 'top' | 'bottom';
-  onChangeJacketSection: (section: 'top' | 'bottom') => void;
-  selectedJacketId: JacketStyleId;
   frame: FrameSystemConfig;
   captionLanguage: CaptionLanguage;
   captions: CaptionSegment[];
   captionStyle: CaptionStyleConfig;
   showCaptions: boolean;
-  detectedTopic: string;
   clipCount: number;
   totalDurationSec: number;
   isAiBusy: boolean;
@@ -52,15 +53,13 @@ interface JacketStudioControlsProps {
   exportProgress: { active: boolean; percent: number; stage: string };
   exportResult: ExportResult | null;
   onUploadClick: () => void;
-  onSelectJacket: (id: JacketStyleId) => void;
   onUpdateBanner: (section: 'top' | 'bottom', patch: Partial<HeadlineBannerConfig>) => void;
+  onResetBannerLayout: (section: 'top' | 'bottom') => void;
   onSelectLanguage: (lang: CaptionLanguage) => void;
   onToggleCaptions: () => void;
   onRegenerateCaptions: () => void;
   onUpdateCaptionText: (id: string, nextText: string) => void;
   onUpdateCaptionStyle: (patch: Partial<CaptionStyleConfig>) => void;
-  onRegenerateHeadlines: () => void;
-  onAutoBuildReel: () => void;
   onSelectExportQuality: (q: ExportQuality) => void;
   onStartExport: () => void;
   onCancelExport: () => void;
@@ -74,17 +73,406 @@ const CAPTION_PRESETS: Array<{ id: CaptionStyleConfig['preset']; label: string }
   { id: 'podcast_glow', label: 'Podcast Glow' }
 ];
 
+interface SingleJacketEditorProps {
+  section: 'top' | 'bottom';
+  banner: HeadlineBannerConfig;
+  onUpdate: (patch: Partial<HeadlineBannerConfig>) => void;
+  onResetLayout: () => void;
+}
+
+const SingleJacketEditor: React.FC<SingleJacketEditorProps> = ({
+  section,
+  banner,
+  onUpdate,
+  onResetLayout
+}) => {
+  const bgFileInputRef = useRef<HTMLInputElement | null>(null);
+  const logoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const isTop = section === 'top';
+  const heightPercent = Math.round((banner.heightRatio ?? 0.175) * 100);
+  const isBold = banner.bold !== false;
+  const hasShadow = banner.shadowEnabled !== false;
+
+  const handleImagePick = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    field: 'bgImageUrl' | 'overlayImageUrl'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    onUpdate({ [field]: url });
+    e.target.value = '';
+  };
+
+  return (
+    <div className="studio-panel-stack">
+      <input
+        ref={bgFileInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={(e) => handleImagePick(e, 'bgImageUrl')}
+      />
+      <input
+        ref={logoFileInputRef}
+        type="file"
+        accept="image/png,image/webp,image/svg+xml,image/*"
+        style={{ display: 'none' }}
+        onChange={(e) => handleImagePick(e, 'overlayImageUrl')}
+      />
+
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {/* Header with independent badge & visibility toggle */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <div className="panel-title-row" style={{ marginBottom: 0 }}>
+            <Palette size={17} style={{ color: isTop ? 'var(--coral)' : 'var(--cyan)' }} />
+            <span>{isTop ? 'Top Jacket Editor' : 'Bottom Jacket Editor'}</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className="badge" title="Changes apply only to this jacket">
+              Independent
+            </span>
+            <button
+              type="button"
+              className={`chip ${banner.enabled ? 'active' : ''}`}
+              onClick={() => onUpdate({ enabled: !banner.enabled })}
+            >
+              {banner.enabled ? <Eye size={13} /> : <EyeOff size={13} />}
+              {banner.enabled ? 'Visible' : 'Hidden'}
+            </button>
+          </div>
+        </div>
+
+        {/* One-Click Color Themes (Applies ONLY to this jacket) */}
+        <div>
+          <label className="field-label">
+            Quick {isTop ? 'Top' : 'Bottom'} Jacket Themes (Only changes {isTop ? 'Top' : 'Bottom'})
+          </label>
+          <div className="wrap-row">
+            {JACKET_PRESETS.map((preset) => {
+              const source = isTop ? preset.topBanner : preset.bottomBanner;
+              const isMatch =
+                banner.bgColor.toLowerCase() === source.bgColor.toLowerCase() &&
+                banner.accentColor.toLowerCase() === source.accentColor.toLowerCase();
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`chip ${isMatch ? 'active' : ''}`}
+                  onClick={() =>
+                    onUpdate({
+                      enabled: true,
+                      bgColor: source.bgColor,
+                      textColor: source.textColor,
+                      accentColor: source.accentColor,
+                      strokeColor: source.strokeColor
+                    })
+                  }
+                >
+                  <span
+                    style={{
+                      width: 11,
+                      height: 11,
+                      borderRadius: 99,
+                      background: source.bgColor,
+                      border: `2px solid ${source.accentColor}`
+                    }}
+                  />
+                  {preset.shortTag}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Urdu / English / Arabic Multi-line Text */}
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <label className="field-label" style={{ marginBottom: 0 }}>
+              {isTop ? 'Top' : 'Bottom'} Text (Urdu • English • Arabic)
+            </label>
+            {banner.text && (
+              <button
+                type="button"
+                className="chip"
+                style={{ minHeight: 28, padding: '2px 9px', fontSize: 11 }}
+                onClick={() => onUpdate({ text: '' })}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <textarea
+            className="input-field jacket-textarea"
+            dir="auto"
+            rows={2}
+            value={banner.text}
+            placeholder={
+              isTop
+                ? 'اردو، English یا العربية متن یہاں لکھیں...'
+                : 'نیچے کا پیغام اردو، English یا العربية میں لکھیں...'
+            }
+            onChange={(e) => onUpdate({ text: e.target.value, enabled: true })}
+          />
+        </div>
+
+        {/* Font Style */}
+        <div>
+          <label className="field-label">Font</label>
+          <div className="wrap-row">
+            {JACKET_FONT_OPTIONS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`chip ${banner.fontFamily === f.id ? 'active' : ''}`}
+                onClick={() => onUpdate({ fontFamily: f.id as FontFamilyKey })}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Bold & Text Shadow Toggles */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button
+            type="button"
+            className={`btn ${isBold ? 'btn-primary' : 'btn-ghost'}`}
+            style={{ minHeight: 44 }}
+            onClick={() => onUpdate({ bold: !isBold })}
+          >
+            <Bold size={15} />
+            Bold Text: {isBold ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
+            className={`btn ${hasShadow ? 'btn-primary' : 'btn-ghost'}`}
+            style={{ minHeight: 44 }}
+            onClick={() =>
+              onUpdate({
+                shadowEnabled: !hasShadow,
+                shadowBlur: !hasShadow && banner.shadowBlur === 0 ? 8 : banner.shadowBlur
+              })
+            }
+          >
+            <Sparkles size={15} />
+            Text Shadow: {hasShadow ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        {/* Text Color & Background Color */}
+        <div className="color-pickers-row">
+          <div style={{ flex: 1 }}>
+            <label className="field-label">Text Color</label>
+            <div className="swatch-row">
+              {TEXT_COLOR_SWATCHES.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  className={`swatch-dot ${banner.textColor.toLowerCase() === hex ? 'active' : ''}`}
+                  style={{ background: hex }}
+                  onClick={() => onUpdate({ textColor: hex })}
+                  aria-label={`Set ${section} text color ${hex}`}
+                />
+              ))}
+              <input
+                type="color"
+                className="swatch-native"
+                value={banner.textColor.startsWith('#') ? banner.textColor : '#ffffff'}
+                onChange={(e) => onUpdate({ textColor: e.target.value })}
+                aria-label={`Custom ${section} text color`}
+              />
+            </div>
+          </div>
+
+          <div style={{ flex: 1 }}>
+            <label className="field-label">Background Color</label>
+            <div className="swatch-row">
+              {BG_COLOR_SWATCHES.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  className={`swatch-dot ${banner.bgColor.toLowerCase() === hex ? 'active' : ''}`}
+                  style={{ background: hex }}
+                  onClick={() => onUpdate({ bgColor: hex })}
+                  aria-label={`Set ${section} background color ${hex}`}
+                />
+              ))}
+              <input
+                type="color"
+                className="swatch-native"
+                value={banner.bgColor.startsWith('#') ? banner.bgColor : '#111827'}
+                onChange={(e) => onUpdate({ bgColor: e.target.value })}
+                aria-label={`Custom ${section} background color`}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Font Size */}
+        <StepperControl
+          label="Font Size"
+          value={banner.fontSize}
+          min={16}
+          max={48}
+          step={2}
+          formatValue={(v) => `${v}px`}
+          presets={[
+            { label: 'S', value: 22 },
+            { label: 'M', value: 28 },
+            { label: 'L', value: 34 },
+            { label: 'XL', value: 42 }
+          ]}
+          onChange={(fontSize) => onUpdate({ fontSize })}
+        />
+
+        {/* Jacket Height & Drag Position */}
+        <StepperControl
+          label="Jacket Height (Video Auto-Fits Between)"
+          value={heightPercent}
+          min={8}
+          max={38}
+          step={2}
+          formatValue={(v) => `${v}%`}
+          presets={[
+            { label: 'Compact', value: 12 },
+            { label: 'Normal', value: 18 },
+            { label: 'Tall', value: 25 },
+            { label: 'Extra', value: 32 }
+          ]}
+          onChange={(pct) => onUpdate({ heightRatio: Number((pct / 100).toFixed(3)), enabled: true })}
+        />
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div style={{ flex: 1 }}>
+            <StepperControl
+              label="Vertical Position"
+              value={Math.round((banner.offsetY ?? 0) * 100)}
+              min={isTop ? -6 : -22}
+              max={isTop ? 22 : 6}
+              step={2}
+              formatValue={(v) => `${v > 0 ? '+' : ''}${v}%`}
+              onChange={(pct) => onUpdate({ offsetY: Number((pct / 100).toFixed(3)) })}
+            />
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ minHeight: 48 }}
+            onClick={onResetLayout}
+            title="Reset jacket height and position"
+          >
+            <RotateCcw size={15} />
+            Reset
+          </button>
+        </div>
+      </div>
+
+      {/* Upload Background Image + PNG / Logo */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="panel-title-row" style={{ marginBottom: 0 }}>
+          <ImagePlus size={16} style={{ color: 'var(--indigo)' }} />
+          <span>{isTop ? 'Top Jacket' : 'Bottom Jacket'} Images &amp; Logos</span>
+        </div>
+
+        {/* Background Photo */}
+        <div className="upload-asset-row">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ flex: 1, minHeight: 44 }}
+            onClick={() => bgFileInputRef.current?.click()}
+          >
+            <ImagePlus size={15} />
+            {banner.bgImageUrl ? 'Change Background Image' : 'Upload Background Image'}
+          </button>
+          {banner.bgImageUrl && (
+            <button
+              type="button"
+              className="btn btn-danger"
+              style={{ minHeight: 44 }}
+              onClick={() => onUpdate({ bgImageUrl: null })}
+              aria-label="Remove background image"
+            >
+              <Trash2 size={15} />
+            </button>
+          )}
+        </div>
+
+        {/* PNG / Logo Overlay */}
+        <div className="upload-asset-row">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ flex: 1, minHeight: 44 }}
+            onClick={() => logoFileInputRef.current?.click()}
+          >
+            <Sticker size={15} />
+            {banner.overlayImageUrl ? 'Change PNG / Logo' : 'Add PNG / Logo'}
+          </button>
+          {banner.overlayImageUrl && (
+            <button
+              type="button"
+              className="btn btn-danger"
+              style={{ minHeight: 44 }}
+              onClick={() => onUpdate({ overlayImageUrl: null })}
+              aria-label="Remove PNG logo"
+            >
+              <Trash2 size={15} />
+            </button>
+          )}
+        </div>
+
+        {banner.overlayImageUrl && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <StepperControl
+              label="PNG / Logo Size"
+              value={Math.round((banner.overlayImageScale ?? 0.72) * 100)}
+              min={25}
+              max={135}
+              step={10}
+              formatValue={(v) => `${v}%`}
+              onChange={(pct) => onUpdate({ overlayImageScale: Number((pct / 100).toFixed(2)) })}
+            />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <StepperControl
+                label="Logo Left / Right"
+                value={Math.round((banner.overlayImageX ?? 0.12) * 100)}
+                min={5}
+                max={95}
+                step={5}
+                formatValue={(v) => `${v}%`}
+                presets={[
+                  { label: 'L', value: 12 },
+                  { label: 'C', value: 50 },
+                  { label: 'R', value: 88 }
+                ]}
+                onChange={(pct) => onUpdate({ overlayImageX: Number((pct / 100).toFixed(2)) })}
+              />
+              <StepperControl
+                label="Logo Up / Down"
+                value={Math.round((banner.overlayImageY ?? 0.5) * 100)}
+                min={10}
+                max={90}
+                step={10}
+                formatValue={(v) => `${v}%`}
+                onChange={(pct) => onUpdate({ overlayImageY: Number((pct / 100).toFixed(2)) })}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const JacketStudioControls: React.FC<JacketStudioControlsProps> = ({
   activeTab,
-  jacketSection,
-  onChangeJacketSection,
-  selectedJacketId,
   frame,
   captionLanguage,
   captions,
   captionStyle,
   showCaptions,
-  detectedTopic,
   clipCount,
   totalDurationSec,
   isAiBusy,
@@ -92,188 +480,36 @@ export const JacketStudioControls: React.FC<JacketStudioControlsProps> = ({
   exportProgress,
   exportResult,
   onUploadClick,
-  onSelectJacket,
   onUpdateBanner,
+  onResetBannerLayout,
   onSelectLanguage,
   onToggleCaptions,
   onRegenerateCaptions,
   onUpdateCaptionText,
   onUpdateCaptionStyle,
-  onRegenerateHeadlines,
-  onAutoBuildReel,
   onSelectExportQuality,
   onStartExport,
   onCancelExport
 }) => {
-  const activeBanner = jacketSection === 'top' ? frame.topBanner : frame.bottomBanner;
-
-  if (activeTab === 'jackets') {
+  if (activeTab === 'top_jacket') {
     return (
-      <div className="studio-panel-stack">
-        {/* 8 Ready One-Click Jacket Styles */}
-        <div className="panel-card">
-          <div className="panel-title-row">
-            <Palette size={16} style={{ color: 'var(--coral)' }} />
-            <span>Choose Jacket Style (1-Click)</span>
-          </div>
+      <SingleJacketEditor
+        section="top"
+        banner={frame.topBanner}
+        onUpdate={(patch) => onUpdateBanner('top', patch)}
+        onResetLayout={() => onResetBannerLayout('top')}
+      />
+    );
+  }
 
-          <div className="jacket-grid">
-            {JACKET_PRESETS.map((preset) => {
-              const active = selectedJacketId === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectJacket(preset.id)}
-                  className={`jacket-card ${active ? 'active' : ''}`}
-                >
-                  <div className="jacket-mini-preview">
-                    <div style={{ height: 10, background: preset.swatchTop, borderBottom: `2px solid ${preset.swatchAccent}` }} />
-                    <div style={{ flex: 1, background: '#111622', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, color: '#9aa5be' }}>
-                      9:16
-                    </div>
-                    <div style={{ height: 10, background: preset.swatchBottom, borderTop: `2px solid ${preset.swatchAccent}` }} />
-                  </div>
-                  <div className="jacket-card-label">{preset.name}</div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Simple Top Jacket / Bottom Jacket Editor */}
-        <div className="panel-card">
-          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-            <button
-              type="button"
-              className={`btn ${jacketSection === 'top' ? 'btn-primary' : 'btn-ghost'}`}
-              style={{ flex: 1, minHeight: 42 }}
-              onClick={() => onChangeJacketSection('top')}
-            >
-              Top Jacket
-            </button>
-            <button
-              type="button"
-              className={`btn ${jacketSection === 'bottom' ? 'btn-primary' : 'btn-ghost'}`}
-              style={{ flex: 1, minHeight: 42 }}
-              onClick={() => onChangeJacketSection('bottom')}
-            >
-              Bottom Jacket
-            </button>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div>
-              <label className="field-label">
-                {jacketSection === 'top' ? 'Top Headline Text' : 'Bottom Message Text'}
-              </label>
-              <input
-                type="text"
-                className="input-field"
-                dir="auto"
-                value={activeBanner.text}
-                placeholder={jacketSection === 'top' ? 'Type top headline...' : 'Type bottom message...'}
-                onChange={(e) => onUpdateBanner(jacketSection, { text: e.target.value })}
-              />
-            </div>
-
-            <div>
-              <label className="field-label">Font Style</label>
-              <div className="wrap-row">
-                {JACKET_FONT_OPTIONS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={`chip ${activeBanner.fontFamily === f.id ? 'active' : ''}`}
-                    onClick={() => onUpdateBanner(jacketSection, { fontFamily: f.id as FontFamilyKey })}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="color-pickers-row">
-              <div style={{ flex: 1 }}>
-                <label className="field-label">Text Color</label>
-                <div className="swatch-row">
-                  {TEXT_COLOR_SWATCHES.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      className={`swatch-dot ${activeBanner.textColor.toLowerCase() === hex ? 'active' : ''}`}
-                      style={{ background: hex }}
-                      onClick={() => onUpdateBanner(jacketSection, { textColor: hex })}
-                      aria-label={`Set text color ${hex}`}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    className="swatch-native"
-                    value={activeBanner.textColor.startsWith('#') ? activeBanner.textColor : '#ffffff'}
-                    onChange={(e) => onUpdateBanner(jacketSection, { textColor: e.target.value })}
-                    aria-label="Custom text color"
-                  />
-                </div>
-              </div>
-
-              <div style={{ flex: 1 }}>
-                <label className="field-label">Background Color</label>
-                <div className="swatch-row">
-                  {BG_COLOR_SWATCHES.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      className={`swatch-dot ${activeBanner.bgColor.toLowerCase() === hex ? 'active' : ''}`}
-                      style={{ background: hex }}
-                      onClick={() => onUpdateBanner(jacketSection, { bgColor: hex })}
-                      aria-label={`Set background color ${hex}`}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    className="swatch-native"
-                    value={activeBanner.bgColor.startsWith('#') ? activeBanner.bgColor : '#111827'}
-                    onChange={(e) => onUpdateBanner(jacketSection, { bgColor: e.target.value })}
-                    aria-label="Custom background color"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <StepperControl
-              label="Text Size"
-              value={activeBanner.fontSize}
-              min={18}
-              max={44}
-              step={2}
-              formatValue={(v) => `${v}px`}
-              presets={[
-                { label: 'S', value: 22 },
-                { label: 'M', value: 28 },
-                { label: 'L', value: 34 },
-                { label: 'XL', value: 40 }
-              ]}
-              onChange={(fontSize) => onUpdateBanner(jacketSection, { fontSize })}
-            />
-
-            <StepperControl
-              label="Jacket Height"
-              value={activeBanner.heightScale ?? 1.18}
-              min={0.85}
-              max={1.65}
-              step={0.1}
-              formatValue={(v) => `${Math.round(v * 100)}%`}
-              presets={[
-                { label: 'Compact', value: 0.95 },
-                { label: 'Normal', value: 1.18 },
-                { label: 'Tall', value: 1.45 }
-              ]}
-              onChange={(heightScale) => onUpdateBanner(jacketSection, { heightScale })}
-            />
-          </div>
-        </div>
-      </div>
+  if (activeTab === 'bottom_jacket') {
+    return (
+      <SingleJacketEditor
+        section="bottom"
+        banner={frame.bottomBanner}
+        onUpdate={(patch) => onUpdateBanner('bottom', patch)}
+        onResetLayout={() => onResetBannerLayout('bottom')}
+      />
     );
   }
 
@@ -308,7 +544,7 @@ export const JacketStudioControls: React.FC<JacketStudioControlsProps> = ({
             <button
               type="button"
               className={`chip indigo ${showCaptions ? 'active' : ''}`}
-              style={{ minHeight: 38, padding: '6px 12px' }}
+              style={{ minHeight: 40, padding: '6px 12px' }}
               onClick={onToggleCaptions}
             >
               Show Captions: {showCaptions ? 'ON' : 'OFF'}
@@ -316,7 +552,7 @@ export const JacketStudioControls: React.FC<JacketStudioControlsProps> = ({
             <button
               type="button"
               className="btn btn-secondary"
-              style={{ flex: 1, minHeight: 40 }}
+              style={{ flex: 1, minHeight: 44 }}
               disabled={clipCount === 0 || isAiBusy}
               onClick={onRegenerateCaptions}
             >
@@ -358,13 +594,11 @@ export const JacketStudioControls: React.FC<JacketStudioControlsProps> = ({
         </div>
 
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <label className="field-label">
-            Caption Lines ({captions.length})
-          </label>
+          <label className="field-label">Caption Lines ({captions.length})</label>
           {captions.length === 0 ? (
             <div className="empty-hint">
               {clipCount === 0
-                ? 'Upload a video first — captions appear here automatically.'
+                ? 'Upload a video first — captions appear here when generated.'
                 : 'Tap "Generate Auto Captions" above to create synced captions.'}
             </div>
           ) : (
@@ -388,85 +622,20 @@ export const JacketStudioControls: React.FC<JacketStudioControlsProps> = ({
     );
   }
 
-  if (activeTab === 'headlines') {
-    return (
-      <div className="studio-panel-stack">
-        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="panel-title-row">
-            <Sparkles size={16} style={{ color: 'var(--amber)' }} />
-            <span>AI Headline &amp; Auto Reel</span>
-          </div>
-
-          <div className="topic-box">
-            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Detected Video Topic</span>
-            <strong style={{ fontSize: 14, color: '#fde68a' }}>
-              {detectedTopic || (clipCount > 0 ? 'Analyzing video...' : 'Upload a video to detect topic')}
-            </strong>
-          </div>
-
-          <div>
-            <label className="field-label">Top Headline (Editable)</label>
-            <input
-              type="text"
-              className="input-field"
-              dir="auto"
-              value={frame.topBanner.text}
-              onChange={(e) => onUpdateBanner('top', { text: e.target.value })}
-              placeholder="Top jacket headline..."
-            />
-          </div>
-
-          <div>
-            <label className="field-label">Bottom Headline (Editable)</label>
-            <input
-              type="text"
-              className="input-field"
-              dir="auto"
-              value={frame.bottomBanner.text}
-              onChange={(e) => onUpdateBanner('bottom', { text: e.target.value })}
-              placeholder="Bottom jacket headline..."
-            />
-          </div>
-
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ minHeight: 46 }}
-            disabled={clipCount === 0 || isAiBusy}
-            onClick={onRegenerateHeadlines}
-          >
-            {isAiBusy ? <Loader2 size={16} className="spin" /> : <Sparkles size={16} />}
-            Suggest New AI Headlines
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ minHeight: 48 }}
-            disabled={clipCount === 0 || isAiBusy}
-            onClick={onAutoBuildReel}
-          >
-            {isAiBusy ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
-            One-Click Auto Reel (Cut Silence + Style + Captions)
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // Export Tab
+  // Export Reel Tab
   return (
     <div className="studio-panel-stack">
       <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="panel-title-row">
           <Film size={16} style={{ color: 'var(--safe)' }} />
-          <span>Fast 9:16 Export</span>
+          <span>Export 9:16 Reel</span>
         </div>
 
         <div className="wrap-row">
           <span className="badge">9:16 Vertical</span>
           <span className="badge">Length: {formatTime(totalDurationSec, true)}</span>
           <span className="badge">Captions: {showCaptions ? 'Included' : 'Off'}</span>
+          <span className="badge">Top + Bottom Jackets Included</span>
         </div>
 
         <div>
@@ -475,7 +644,7 @@ export const JacketStudioControls: React.FC<JacketStudioControlsProps> = ({
             <button
               type="button"
               className={`btn ${exportQuality === 'hd' ? 'btn-primary' : 'btn-ghost'}`}
-              style={{ minHeight: 44 }}
+              style={{ minHeight: 46 }}
               onClick={() => onSelectExportQuality('hd')}
             >
               720p Fast
@@ -483,7 +652,7 @@ export const JacketStudioControls: React.FC<JacketStudioControlsProps> = ({
             <button
               type="button"
               className={`btn ${exportQuality === 'fhd' ? 'btn-primary' : 'btn-ghost'}`}
-              style={{ minHeight: 44 }}
+              style={{ minHeight: 46 }}
               onClick={() => onSelectExportQuality('fhd')}
             >
               1080p Full HD

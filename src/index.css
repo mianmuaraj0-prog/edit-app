@@ -38,7 +38,8 @@ body,
 }
 
 button,
-input {
+input,
+textarea {
   font-family: inherit;
 }
 
@@ -258,7 +259,51 @@ input {
   white-space: nowrap;
 }
 
+.reel-error-overlay {
+  position: absolute;
+  inset: 16% 8%;
+  border-radius: 14px;
+  background: rgba(11, 14, 21, 0.94);
+  border: 1px solid var(--crimson);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+}
+
 .reel-transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.video-area-mini-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.video-area-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mini-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.upload-asset-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -497,13 +542,19 @@ input {
 
 .input-field {
   width: 100%;
-  min-height: 42px;
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: 9px 12px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
   font-size: 14px;
+}
+
+.jacket-textarea {
+  resize: vertical;
+  min-height: 68px;
+  line-height: 1.5;
 }
 
 .input-field:focus {
@@ -569,6 +620,22 @@ input {
   flex-wrap: wrap;
   justify-content: center;
   gap: 5px;
+}
+
+.stepper-meter {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.stepper-meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--coral), var(--indigo));
+  border-radius: 999px;
+  transition: width 0.12s ease;
 }
 
 .seek-bar-track {
